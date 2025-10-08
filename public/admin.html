@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-br>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel do Administrador</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <div id="quiz-list-view">
+            <h1>Painel do Administrador</h1>
+            <a href="/admin.html" class="button">Criar um Novo Quiz</a>
+            <hr style="margin: 2rem 0;">
+            <h2>Quizzes Salvos</h2>
+            <div id="quiz-list-container">
+                <p>Carregando quizzes...</p>
+            </div>
+        </div>
+
+        <div id="game-lobby-view" style="display: none;">
+            <h2>Aguardando Jogadores...</h2>
+            <p>Compartilhe o link do jogo com os participantes:</p>
+            <input type="text" id="game-link-input" readonly style="font-size: 1.2rem; text-align: center; cursor: pointer;" title="Clique para copiar">
+            <h3>Jogadores Conectados:</h3>
+            <ul id="admin-player-list"></ul>
+            <button id="start-game-btn" class="button">Iniciar Jogo para Todos!</button>
+        </div>
+        
+        <div id="admin-game-view" style="display: none;">
+            <h2 id="admin-question-title"></h2>
+            <p id="admin-answer-count">Respostas: 0 / 0</p>
+            <div id="admin-options-container" class="options-container-spectator"></div>
+            
+            <div id="admin-answer-reveal-view" style="display: none; margin-top: 2rem; background-color: #f0f0f0; padding: 1.5rem; border-radius: 8px;">
+                <h3 style="margin: 0;">Resposta Correta:</h3>
+                <p id="correct-answer-text" style="font-size: 1.8rem; font-weight: bold; color: var(--answer-green);"></p>
+            </div>
+            
+            <div id="admin-results-view" style="display: none;">
+                <h3>Placar</h3>
+                <ul id="admin-scoreboard"></ul>
+            </div>
+
+            <div id="admin-game-over-view" style="display: none;">
+                <div id="winner-podium">
+                    <span class="confetti">🎉</span>
+                    <h3 id="admin-winner-name"></h3>
+                    <span class="confetti">🏆</span>
+                </div>
+                <h3>Placar Final</h3>
+                <ul id="admin-final-scoreboard"></ul>
+                <button onclick="window.location.reload()" class="button">Voltar ao Painel</button>
+            </div>
+        </div>
+    </div>
+    
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="admin-panel.js"></script>
+</body>
+</html>

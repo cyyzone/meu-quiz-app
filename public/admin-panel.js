@@ -1,0 +1,165 @@
+const socket = io();
+
+// Visões da Página
+const quizListView = document.getElementById('quiz-list-view');
+const gameLobbyView = document.getElementById('game-lobby-view');
+const adminGameView = document.getElementById('admin-game-view');
+
+// Elementos do Lobby
+const gameLinkInput = document.getElementById('game-link-input');
+const playerList = document.getElementById('admin-player-list');
+const startGameBtn = document.getElementById('start-game-btn');
+
+// Elementos do Jogo (Tela do Apresentador)
+const questionTitle = document.getElementById('admin-question-title');
+const answerCount = document.getElementById('admin-answer-count');
+const optionsContainer = document.getElementById('admin-options-container');
+const answerRevealView = document.getElementById('admin-answer-reveal-view');
+const correctAnswerText = document.getElementById('correct-answer-text');
+const resultsView = document.getElementById('admin-results-view');
+const scoreboard = document.getElementById('admin-scoreboard');
+const gameOverView = document.getElementById('admin-game-over-view');
+const winnerName = document.getElementById('admin-winner-name');
+const finalScoreboard = document.getElementById('admin-final-scoreboard');
+
+let currentAdminGameCode = '';
+let currentQuestionData = null;
+
+// --- FLUXO INICIAL E GERENCIAMENTO DE QUIZZES ---
+socket.emit('getSavedQuizzes');
+
+socket.on('savedQuizzesList', (quizzes) => {
+    const quizListContainer = document.getElementById('quiz-list-container');
+    quizListContainer.innerHTML = '';
+    if (!quizzes || quizzes.length === 0) {
+        quizListContainer.innerHTML = '<p>Nenhum quiz salvo ainda. Crie um!</p>';
+        return;
+    }
+    quizzes.forEach(quiz => {
+        const quizItem = document.createElement('div');
+        quizItem.style.display = 'flex';
+        quizItem.style.justifyContent = 'space-between';
+        quizItem.style.alignItems = 'center';
+        quizItem.style.marginBottom = '1rem';
+        quizItem.innerHTML = `<h3>${quiz.title}</h3><div><button class="button start-quiz-btn" data-quiz-id="${quiz._id}">Iniciar</button><button class="button edit-quiz-btn" data-quiz-id="${quiz._id}">Editar</button><button class="button delete-quiz-btn" data-quiz-id="${quiz._id}">Excluir</button></div>`;
+        quizListContainer.appendChild(quizItem);
+    });
+    
+    document.querySelectorAll('.start-quiz-btn').forEach(button => button.addEventListener('click', (event) => socket.emit('startGameFromDB', event.target.dataset.quizId)));
+    document.querySelectorAll('.edit-quiz-btn').forEach(button => button.addEventListener('click', (event) => { window.location.href = `/admin.html?edit=${event.target.dataset.quizId}`; }));
+    document.querySelectorAll('.delete-quiz-btn').forEach(button => button.addEventListener('click', (event) => { if (confirm('Tem certeza?')) { socket.emit('deleteQuiz', event.target.dataset.quizId); } }));
+});
+
+// --- LÓGICA DO LOBBY ---
+socket.on('quizCreated', (gameCode) => {
+    currentAdminGameCode = gameCode;
+    const fullLink = `${window.location.origin}/join.html?code=${gameCode}`;
+    gameLinkInput.value = fullLink;
+    quizListView.style.display = 'none';
+    adminGameView.style.display = 'none';
+    gameLobbyView.style.display = 'block';
+});
+
+gameLinkInput.addEventListener('click', () => {
+    gameLinkInput.select();
+    document.execCommand('copy');
+    alert('Link copiado para a área de transferência!');
+});
+
+socket.on('updatePlayerList', (players) => {
+    playerList.innerHTML = '';
+    if (players) {
+        players.forEach(player => {
+            const li = document.createElement('li');
+            li.textContent = player.name;
+            playerList.appendChild(li);
+        });
+    }
+});
+
+startGameBtn.addEventListener('click', () => {
+    socket.emit('startGame', currentAdminGameCode);
+    startGameBtn.disabled = true;
+    startGameBtn.textContent = 'Jogo em andamento...';
+});
+
+// --- LISTENERS PARA ACOMPANHAR O JOGO (VERSÃO FINAL) ---
+socket.on('gameStarted', () => {
+    gameLobbyView.style.display = 'none';
+    adminGameView.style.display = 'block';
+});
+
+socket.on('nextQuestion', (data) => {
+    currentQuestionData = data.question;
+    resultsView.style.display = 'none';
+    answerRevealView.style.display = 'none';
+    gameOverView.style.display = 'none';
+    questionTitle.style.display = 'block';
+    answerCount.style.display = 'block';
+    optionsContainer.style.display = 'grid';
+
+    questionTitle.textContent = currentQuestionData.title;
+    answerCount.textContent = `Respostas: 0 / ${playerList.children.length}`;
+    optionsContainer.innerHTML = '';
+    currentQuestionData.options.forEach(option => {
+        const button = document.createElement('button');
+        button.textContent = option;
+        button.classList.add('option-btn');
+        button.disabled = true;
+        optionsContainer.appendChild(button);
+    });
+});
+
+socket.on('updateAnswerCount', (count, total) => {
+    answerCount.textContent = `Respostas: ${count} / ${total}`;
+});
+
+// =================================================================
+// LÓGICA DE 'showResults' SIMPLIFICADA E CORRIGIDA
+// =================================================================
+socket.on('showResults', ({ correctAnswerIndex, players }) => {
+    // Esconde os elementos da pergunta
+    questionTitle.style.display = 'none';
+    optionsContainer.style.display = 'none';
+    answerCount.style.display = 'none';
+
+    // Mostra a resposta correta
+    if (currentQuestionData) {
+        const correctAnswerString = currentQuestionData.options[correctAnswerIndex];
+        correctAnswerText.textContent = correctAnswerString;
+        answerRevealView.style.display = 'block';
+    }
+    
+    // Mostra o placar IMEDIATAMENTE
+    resultsView.style.display = 'block';
+
+    // Monta o placar
+    scoreboard.innerHTML = '';
+    if (players) {
+        players.sort((a, b) => b.score - a.score).forEach(player => {
+            const li = document.createElement('li');
+            li.textContent = `${player.name}: ${player.score}`;
+            scoreboard.appendChild(li);
+        });
+    }
+});
+
+socket.on('gameEnd', (players) => {
+    questionTitle.style.display = 'none';
+    optionsContainer.style.display = 'none';
+    answerRevealView.style.display = 'none';
+    resultsView.style.display = 'none';
+    gameOverView.style.display = 'block';
+
+    const sortedPlayers = players.sort((a, b) => b.score - a.score);
+    if (sortedPlayers.length > 0) {
+        winnerName.textContent = `Vencedor: ${sortedPlayers[0].name}!`;
+    }
+
+    finalScoreboard.innerHTML = '';
+    sortedPlayers.forEach(player => {
+        const li = document.createElement('li');
+        li.textContent = `${player.name}: ${player.score}`;
+        finalScoreboard.appendChild(li);
+    });
+});

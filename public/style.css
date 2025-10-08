@@ -1,0 +1,179 @@
+/* Usando Variáveis CSS para facilitar a customização de cores */
+:root {
+    --background-color: #333;
+    --primary-color: #4e8c14; 
+    --secondary-color: #880e4f; 
+    --text-color: #f5f5f5;
+    --container-bg: #fff;
+    --text-dark: #212121;
+
+    /* ================================================================= */
+    /* 1. Cores de IDENTIFICAÇÃO para os 4 botões de resposta */
+    /* Altere estas cores como quiser para criar a identidade do seu jogo! */
+    --answer-1-color: #4a148c;  /* Roxo */
+    --answer-2-color: #c2185b;  /* Pink */
+    --answer-3-color: #f57c00;  /* Laranja */
+    --answer-4-color: #00838f;  /* Ciano Escuro */
+
+    /* 2. Cores de FEEDBACK (Certo/Errado) */
+    /* Estas cores são universais e não devem ser mudadas */
+    --feedback-correct: #388e3c;  /* Verde */
+    --feedback-wrong: #d32f2f;    /* Vermelho */
+    /* ================================================================= */
+}
+
+/* Estilo geral da página */
+body {
+    margin: 0;
+    font-family: 'Montserrat', sans-serif;
+    background-color: var(--background-color);
+    background-image: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+    color: var(--text-color);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    padding: 1rem;
+    box-sizing: border-box;
+}
+
+.container {
+    width: 100%;
+    max-width: 800px;
+    background-color: var(--container-bg);
+    color: var(--text-dark);
+    padding: 2rem 3rem;
+    border-radius: 15px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+    text-align: center;
+}
+
+h1, h2, h3 {
+    margin-top: 0;
+}
+
+/* Estilo dos botões e links */
+.button, button {
+    background-color: #1976d2; /* Cor padrão para botões de ação (ex: Salvar, Iniciar) */
+    color: white;
+    border: none;
+    padding: 1rem 2rem;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: bold;
+    cursor: pointer;
+    text-decoration: none;
+    margin: 0.5rem;
+    transition: transform 0.2s ease, filter 0.2s ease, background-color 0.3s;
+}
+
+button:hover, .button:hover {
+    transform: scale(1.05);
+    filter: brightness(1.1);
+}
+
+button:disabled {
+    background-color: #9e9e9e;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* Formulários */
+input[type="text"] {
+    width: 100%;
+    padding: 1rem;
+    margin-bottom: 1rem;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 1rem;
+    box-sizing: border-box;
+}
+
+/* Estilo específico dos botões de resposta */
+#options-container, .options-container-spectator {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-top: 2rem;
+}
+
+/* Aplicando as cores de IDENTIDADE */
+.option-btn:nth-child(1) { background-color: var(--answer-1-color); }
+.option-btn:nth-child(2) { background-color: var(--answer-2-color); }
+.option-btn:nth-child(3) { background-color: var(--answer-3-color); }
+.option-btn:nth-child(4) { background-color: var(--answer-4-color); }
+
+
+/* REGRAS DE FEEDBACK VISUAL USANDO AS NOVAS VARIÁVEIS */
+.correct-answer {
+    background-color: var(--feedback-correct) !important; /* !important força a prioridade */
+    border: 5px solid white;
+    transform: scale(1.1);
+}
+
+.wrong-answer {
+    background-color: var(--feedback-wrong) !important; /* !important força a prioridade */
+    opacity: 0.7;
+}
+
+.selected-answer {
+    box-shadow: 0 0 20px 5px #ffc107;
+}
+
+/* Placar */
+ul {
+    list-style-type: none;
+    padding: 0;
+}
+
+li {
+    background-color: #f5f5f5;
+    margin: 0.5rem 0;
+    padding: 1rem;
+    border-radius: 8px;
+    font-weight: bold;
+}
+
+/* Estilos da tela do Admin */
+.options-container-spectator .option-btn:hover {
+    transform: none;
+    filter: none;
+    cursor: default;
+}
+
+#admin-answer-count {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: var(--primary-color);
+}
+
+/* Estilos da tela de Vencedor */
+#winner-podium {
+    background-color: #fbc02d; /* Amarelo ouro para o pódio */
+    color: var(--text-dark);
+    padding: 1.5rem;
+    border-radius: 10px;
+    margin: 2rem auto;
+    animation: celebrate 1s ease-in-out infinite alternate;
+}
+
+#winner-name {
+    font-size: 2rem;
+    margin: 0;
+}
+
+.confetti {
+    font-size: 2.5rem;
+    animation: spin 2s linear infinite;
+    display: inline-block;
+}
+
+@keyframes celebrate {
+    from { transform: scale(1); }
+    to { transform: scale(1.05); }
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}

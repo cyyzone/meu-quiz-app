@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz em Andamento!</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="container">
+        <div id="question-view">
+            <h2 id="question-title">Carregando pergunta...</h2>
+            <div id="options-container">
+            </div>
+            <p id="timer">Tempo: 10</p>
+        </div>
+
+        <div id="results-view" style="display: none;">
+            <h2 id="result-message"></h2>
+            <h3>Placar</h3>
+            <ul id="scoreboard">
+            </ul>
+        </div>
+
+        <div id="game-over-view" style="display: none;">
+            <h2>Fim de Jogo!</h2>
+
+            <div id="winner-podium">
+                <span class="confetti">🎉</span>
+                <h3 id="winner-name"></h3>
+                <span class="confetti">🏆</span>
+            </div>
+
+            <h3>Placar Final</h3>
+            <ul id="final-scoreboard">
+            </ul>
+            <a href="/" class="button">Voltar ao Início</a>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="game.js"></script>
+</body>
+
+</html>
