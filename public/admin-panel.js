@@ -97,7 +97,6 @@ socket.on('nextQuestion', (data) => {
     questionTitle.style.display = 'block';
     answerCount.style.display = 'block';
     optionsContainer.style.display = 'grid';
-
     questionTitle.textContent = currentQuestionData.title;
     answerCount.textContent = `Respostas: 0 / ${playerList.children.length}`;
     optionsContainer.innerHTML = '';
@@ -114,34 +113,35 @@ socket.on('updateAnswerCount', (count, total) => {
     answerCount.textContent = `Respostas: ${count} / ${total}`;
 });
 
-// =================================================================
-// LÓGICA DE 'showResults' SIMPLIFICADA E CORRIGIDA
-// =================================================================
 socket.on('showResults', ({ correctAnswerIndex, players }) => {
-    // Esconde os elementos da pergunta
+    // 1. Esconde os elementos da pergunta
     questionTitle.style.display = 'none';
     optionsContainer.style.display = 'none';
     answerCount.style.display = 'none';
 
-    // Mostra a resposta correta
+    // 2. Mostra a tela de "Resposta Correta"
     if (currentQuestionData) {
         const correctAnswerString = currentQuestionData.options[correctAnswerIndex];
         correctAnswerText.textContent = correctAnswerString;
         answerRevealView.style.display = 'block';
     }
-    
-    // Mostra o placar IMEDIATAMENTE
-    resultsView.style.display = 'block';
 
-    // Monta o placar
-    scoreboard.innerHTML = '';
-    if (players) {
-        players.sort((a, b) => b.score - a.score).forEach(player => {
-            const li = document.createElement('li');
-            li.textContent = `${player.name}: ${player.score}`;
-            scoreboard.appendChild(li);
-        });
-    }
+    // 3. Aguarda 10 segundos para mostrar o placar
+    setTimeout(() => {
+        // 4. Esconde a resposta correta e mostra o placar
+        answerRevealView.style.display = 'none';
+        resultsView.style.display = 'block';
+
+        // 5. Monta o placar
+        scoreboard.innerHTML = '';
+        if (players) {
+            players.sort((a, b) => b.score - a.score).forEach(player => {
+                const li = document.createElement('li');
+                li.textContent = `${player.name}: ${player.score}`;
+                scoreboard.appendChild(li);
+            });
+        }
+    }, 10000); // 10 SEGUNDOS para exibir a resposta
 });
 
 socket.on('gameEnd', (players) => {
@@ -150,12 +150,10 @@ socket.on('gameEnd', (players) => {
     answerRevealView.style.display = 'none';
     resultsView.style.display = 'none';
     gameOverView.style.display = 'block';
-
     const sortedPlayers = players.sort((a, b) => b.score - a.score);
     if (sortedPlayers.length > 0) {
         winnerName.textContent = `Vencedor: ${sortedPlayers[0].name}!`;
     }
-
     finalScoreboard.innerHTML = '';
     sortedPlayers.forEach(player => {
         const li = document.createElement('li');
