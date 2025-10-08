@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
 const app = express();
 const server = http.createServer(app);
 const io = socketIo(server);
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const QUESTION_DURATION = 40000; // 40 segundos para responder
 const SCOREBOARD_DURATION = 10000; // 10 segundos para ver o placar
 
