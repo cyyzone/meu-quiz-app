@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const http = require('http');
 const socketIo = require('socket.io');
@@ -7,11 +8,11 @@ const app = express();
 const server = http.createServer(app);
 const io = socketIo(server);
 const PORT = process.env.PORT || 3000;
-const QUESTION_DURATION = 40000; // 40 segundos para responder
+const QUESTION_DURATION = 50000; // 40 segundos para responder
 const SCOREBOARD_DURATION = 10000; // 10 segundos para ver o placar
 
 // MANTENHA A SUA STRING DE CONEXÃO AQUI
-const dbURI = "mongodb+srv://jenyffersouza611_db_user:2nu9ESVNRNihKu8z@cluster0.iobngzr.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0";
+const dbURI = process.env.DB_URI;
 mongoose.connect(dbURI)
     .then(() => console.log('Conectado ao MongoDB com sucesso!'))
     .catch((err) => console.error('Erro ao conectar ao MongoDB:', err));
