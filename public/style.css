@@ -211,3 +211,11 @@ li {
     flex-wrap: nowrap; /* Esta é a regra mais importante: impede a quebra de linha */
     align-items: center;
 }
+
+/* Estilo para o botão de logout no painel do admin */
+.logout-btn {
+    background-color: var(--feedback-wrong); /* Usa a variável de cor vermelha */
+    padding: 0.5rem 1rem;
+    font-size: 0.9rem;
+    margin: 0; /* Remove a margem padrão para se alinhar bem ao título */
+}
