@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login do Administrador</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Acesso Restrito</h1>
+        <p>Por favor, insira a senha de administrador para continuar.</p>
+        
+        <form action="/login" method="post">
+            <input type="password" name="password" placeholder="Senha" required style="text-align: center;">
+            <button type="submit" class="button">Entrar</button>
+        </form>
+        
+        <p id="error-message" style="color: red;"></p>
+    </div>
+
+    <script>
+        // Pega a mensagem de erro da URL (se houver) e a exibe
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('error')) {
+            document.getElementById('error-message').textContent = 'Senha incorreta. Tente novamente.';
+        }
+    </script>
+</body>
+</html>

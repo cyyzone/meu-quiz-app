@@ -1,17 +1,18 @@
-require('dotenv').config();
-const express = require('express');
+require('dotenv').config(); // Carrega variáveis de ambiente do .env
+const express = require('express'); 
 const http = require('http');
 const socketIo = require('socket.io');
 const mongoose = require('mongoose');
+const path = require('path');
+const session = require('express-session'); // Importa a biblioteca de sessão
 
 const app = express();
 const server = http.createServer(app);
 const io = socketIo(server);
 const PORT = process.env.PORT || 3000;
-const QUESTION_DURATION = 50000; // 40 segundos para responder
-const SCOREBOARD_DURATION = 10000; // 10 segundos para ver o placar
+const QUESTION_DURATION = 50000;
+const SCOREBOARD_DURATION = 15000;
 
-// MANTENHA A SUA STRING DE CONEXÃO AQUI
 const dbURI = process.env.DB_URI;
 mongoose.connect(dbURI)
     .then(() => console.log('Conectado ao MongoDB com sucesso!'))
@@ -28,28 +29,134 @@ const quizSchema = new mongoose.Schema({
 });
 const Quiz = mongoose.model('Quiz', quizSchema);
 
+// NOVO SCHEMA 1: Guarda o registro de cada partida jogada
+const gameSessionSchema = new mongoose.Schema({
+    quizId: { type: mongoose.Schema.Types.ObjectId, ref: 'Quiz' }, // Referência ao quiz que foi jogado
+    playedAt: { type: Date, default: Date.now }, // Data em que foi jogado
+    playerCount: Number // Quantos jogadores participaram
+});
+const GameSession = mongoose.model('GameSession', gameSessionSchema);
+
+
+// NOVO SCHEMA 2: Guarda as estatísticas de cada pergunta individualmente
+const questionStatSchema = new mongoose.Schema({
+    quizId: { type: mongoose.Schema.Types.ObjectId, ref: 'Quiz' },     // Referência ao quiz
+    questionIndex: Number, // O índice da pergunta no array do quiz (0, 1, 2...)
+    correctAnswers: { type: Number, default: 0 }, // Quantas vezes foi respondida corretamente
+    incorrectAnswers: { type: Number, default: 0 } // Quantas vezes foi respondida incorretamente
+});
+const QuestionStat = mongoose.model('QuestionStat', questionStatSchema);
+
+// --- CONFIGURAÇÃO DE LOGIN E SESSÃO ---
+app.use(session({
+    secret: process.env.SESSION_SECRET, // Usa o segredo do .env
+    resave: false,
+    saveUninitialized: true,
+    cookie: { secure: 'auto' } // 'auto' funciona bem para Render (HTTPS) e localhost (HTTP)
+}));
+
+// Middleware para processar dados de formulário (necessário para o login)
+app.use(express.urlencoded({ extended: true }));
+
+// Rota para processar a tentativa de login do formulário
+app.post('/login', (req, res) => {
+    const { password } = req.body;
+    if (password === process.env.ADMIN_PASSWORD) {
+        req.session.isAdmin = true; // Marca a sessão como "admin" se a senha estiver correta
+        res.redirect('/admin-panel.html'); // Redireciona para o painel
+    } else {
+        res.redirect('/login.html?error=1'); // Redireciona de volta com um erro
+    }
+});
+
+// Middleware de segurança: a função "gatekeeper"
+function isAdmin(req, res, next) {
+    if (req.session.isAdmin) {
+        return next(); // Se for admin, permite o acesso
+    }
+    res.redirect('/login.html'); // Se não for, envia para a página de login
+}
+
+// Protege as rotas do admin com o middleware "isAdmin"
+app.get('/admin-panel.html', isAdmin, (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'admin-panel.html'));
+});
+
+app.get('/admin.html', isAdmin, (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// Serve todos os outros arquivos estáticos da pasta 'public'
 app.use(express.static('public'));
+
+// NOVA ROTA DE API PARA BUSCAR ESTATÍSTICAS
+app.get('/api/quiz/:quizId/stats', isAdmin, async (req, res) => {
+    try {
+        const quizId = req.params.quizId;
+        
+        // 1. Conta quantas vezes o quiz foi jogado
+        const playCount = await GameSession.countDocuments({ quizId: quizId });
+        
+        // 2. Busca as estatísticas de todas as perguntas do quiz
+        const questionStats = await QuestionStat.find({ quizId: quizId });
+
+        // 3. Busca os dados do quiz para pegar os títulos das perguntas
+        const quiz = await Quiz.findById(quizId);
+        
+        // Formata os dados para enviar ao frontend
+        const formattedStats = quiz.questions.map((question, index) => {
+            const stat = questionStats.find(s => s.questionIndex === index);
+            const correct = stat ? stat.correctAnswers : 0;
+            const incorrect = stat ? stat.incorrectAnswers : 0;
+            const total = correct + incorrect;
+            const errorRate = total > 0 ? (incorrect / total) * 100 : 0;
+
+            return {
+                questionTitle: question.title,
+                errorRate: errorRate.toFixed(1) // Arredonda para 1 casa decimal
+            };
+        });
+
+        res.json({
+            playCount: playCount,
+            stats: formattedStats
+        });
+
+    } catch (err) {
+        res.status(500).json({ error: "Erro ao buscar estatísticas." });
+    }
+});
+
 const games = {};
 
 // Função que mostra os resultados da rodada e agenda a próxima
-function showRoundResults(gameCode) {
+async function showRoundResults(gameCode) { // A função agora é async
     const game = games[gameCode];
     if (!game) return;
 
-    // Garante que o timer principal da pergunta seja cancelado
     if (game.roundTimer) {
         clearTimeout(game.roundTimer);
     }
 
     const currentQuestion = game.quiz.questions[game.currentState.questionIndex];
-    console.log(`Mostrando resultados para a pergunta ${game.currentState.questionIndex + 1}`);
     
-    io.to(gameCode).emit('showResults', {
-        correctAnswerIndex: currentQuestion.correctAnswer,
-        players: game.players
-    });
+    // --- LÓGICA DE REGISTRO DE ESTATÍSTICAS ---
+    const correctCount = game.answeredPlayers.filter(pId => {
+        const player = game.players.find(p => p.id === pId);
+        // Verifica se a última pontuação do jogador aumentou
+        return player && player.lastScoreIncrease > 0; 
+    }).length;
+    
+    const incorrectCount = game.answeredPlayers.length - correctCount;
 
-    // Agenda o início da próxima rodada após o tempo do placar
+    // Atualiza (ou cria) as estatísticas para esta pergunta no DB
+    await QuestionStat.findOneAndUpdate(
+        { quizId: game.quiz._id, questionIndex: game.currentState.questionIndex },
+        { $inc: { correctAnswers: correctCount, incorrectAnswers: incorrectCount } },
+        { upsert: true, new: true } // 'upsert: true' cria o documento se ele não existir
+    );
+    // --- FIM DA LÓGICA DE REGISTRO ---
+    io.to(gameCode).emit('showResults', { correctAnswerIndex: currentQuestion.correctAnswer, players: game.players });
     game.nextRoundTimer = setTimeout(() => {
         game.currentState.questionIndex++;
         handleGameRound(gameCode);
@@ -60,25 +167,25 @@ function showRoundResults(gameCode) {
 function handleGameRound(gameCode) {
     const game = games[gameCode];
     if (!game) return;
-
     const questionIndex = game.currentState.questionIndex;
-    if (questionIndex >= game.quiz.questions.length) {
-        io.to(gameCode).emit('gameEnd', game.players);
-        delete games[gameCode];
-        return;
-    }
-
+   if (questionIndex >= game.quiz.questions.length) {
+    // --- LÓGICA DE REGISTRO DE SESSÃO ---
+    const session = new GameSession({
+        quizId: game.quiz._id,
+        playerCount: game.players.length
+    });
+    session.save(); // Salva a sessão no DB
+    // --- FIM DA LÓGICA ---
+    
+    io.to(gameCode).emit('gameEnd', game.players);
+    delete games[gameCode];
+    return;
+}
     const currentQuestion = game.quiz.questions[questionIndex];
     game.answeredPlayers = [];
     game.currentState.startTime = Date.now();
-    
-    // Envia a pergunta e a duração para o cliente
     io.to(gameCode).emit('nextQuestion', { question: currentQuestion, duration: QUESTION_DURATION });
-    
-    // Inicia o timer principal para o fim da rodada atual e guarda a referência
-    game.roundTimer = setTimeout(() => {
-        showRoundResults(gameCode);
-    }, QUESTION_DURATION);
+    game.roundTimer = setTimeout(() => { showRoundResults(gameCode); }, QUESTION_DURATION);
 }
 
 io.on('connection', (socket) => {
@@ -182,27 +289,29 @@ io.on('connection', (socket) => {
         }
     });
     
-    socket.on('submitAnswer', ({ gameCode, answerIndex }) => {
-        const game = games[gameCode];
-        if (!game) return;
-        const player = game.players.find(p => p.id === socket.id);
-        if (!player || game.answeredPlayers.includes(socket.id)) { return; }
-        
-        game.answeredPlayers.push(socket.id);
-        io.to(gameCode).emit('updateAnswerCount', game.answeredPlayers.length, game.players.length);
-        
-        const question = game.quiz.questions[game.currentState.questionIndex];
-        if (answerIndex === question.correctAnswer) {
-            const timeTaken = Date.now() - game.currentState.startTime;
-            const points = Math.round((1 - (timeTaken / QUESTION_DURATION)) * 500) + 500;
-            player.score += points;
-        }
 
-        if (game.players.length > 0 && game.answeredPlayers.length === game.players.length) {
-            console.log(`Todos responderam! Finalizando a rodada do jogo ${gameCode} antecipadamente.`);
-            showRoundResults(gameCode);
-        }
-    });
+socket.on('submitAnswer', ({ gameCode, answerIndex }) => {
+    const game = games[gameCode];
+    if (!game) return;
+    const player = game.players.find(p => p.id === socket.id);
+    if (!player || game.answeredPlayers.includes(socket.id)) { return; }
+    
+    player.lastScoreIncrease = 0; // Reseta o marcador
+    game.answeredPlayers.push(socket.id);
+    io.to(gameCode).emit('updateAnswerCount', game.answeredPlayers.length, game.players.length);
+    
+    const question = game.quiz.questions[game.currentState.questionIndex];
+    if (answerIndex === question.correctAnswer) {
+        const timeTaken = Date.now() - game.currentState.startTime;
+        const points = Math.round((1 - (timeTaken / QUESTION_DURATION)) * 500) + 500;
+        player.score += points;
+        player.lastScoreIncrease = points; // Marca que o jogador ganhou pontos
+    }
+
+    if (game.players.length > 0 && game.answeredPlayers.length === game.players.length) {
+        showRoundResults(gameCode);
+    }
+});
 
     socket.on('disconnect', () => {
         for (const gameCode in games) {

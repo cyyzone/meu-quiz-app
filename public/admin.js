@@ -11,18 +11,33 @@ let questionCount = 0;
 let editMode = false;
 let quizIdToEdit = null;
 
-// Função que cria o HTML para uma nova pergunta
+// Função para renumerar as perguntas após uma exclusão
+function renumberQuestions() {
+    const allQuestionBlocks = document.querySelectorAll('.question-block');
+    questionCount = allQuestionBlocks.length; // Atualiza a contagem global
+    allQuestionBlocks.forEach((block, index) => {
+        const newQuestionNumber = index + 1;
+        // Atualiza o título H4
+        block.querySelector('h4').firstChild.textContent = `Pergunta ${newQuestionNumber} `;
+        
+        // Atualiza o 'name' dos botões de rádio para manter o grupo correto
+        block.querySelectorAll('input[type="radio"]').forEach(radio => {
+            radio.name = `correct_answer_${newQuestionNumber}`;
+        });
+    });
+}
+
+// Função que cria o HTML para uma nova pergunta (com o botão de excluir)
 function addQuestion(data = {}) {
     questionCount++;
     const questionDiv = document.createElement('div');
     questionDiv.classList.add('question-block');
-    questionDiv.dataset.questionIndex = questionCount;
-
+    
     const questionType = data.questionType || 'multiple_choice';
 
     questionDiv.innerHTML = `
         <hr>
-        <h4>Pergunta ${questionCount}</h4>
+        <h4>Pergunta ${questionCount} <button type="button" class="delete-question-btn">Excluir</button></h4>
         <input type="text" class="question-title" placeholder="Texto da Pergunta" value="${data.title || ''}" required>
         <select class="question-type-select">
             <option value="multiple_choice" ${questionType === 'multiple_choice' ? 'selected' : ''}>Múltipla Escolha</option>
@@ -31,6 +46,19 @@ function addQuestion(data = {}) {
         <div class="options-wrapper"></div>
     `;
     questionsContainer.appendChild(questionDiv);
+
+    // Lógica do botão de exclusão
+    questionDiv.querySelector('.delete-question-btn').addEventListener('click', (event) => {
+        // Impede a exclusão se for a última pergunta
+        if (document.querySelectorAll('.question-block').length <= 1) {
+            alert('Um quiz deve ter pelo menos uma pergunta.');
+            return;
+        }
+        
+        const blockToRemove = event.target.closest('.question-block');
+        blockToRemove.remove();
+        renumberQuestions(); // Chama a função para renumerar
+    });
     
     const optionsWrapper = questionDiv.querySelector('.options-wrapper');
     renderOptions(optionsWrapper, questionType, data);
@@ -48,11 +76,12 @@ function renderOptions(wrapper, type, data = {}) {
         : (data.options || ['', '', '', '']).map(opt => ({ text: opt }));
     
     const numOptions = type === 'true_false' ? 2 : 4;
+    const questionNumber = wrapper.closest('.question-block').querySelector('h4').firstChild.textContent.replace('Pergunta ', '').trim();
 
     for (let i = 0; i < numOptions; i++) {
         const optionHTML = `
             <div class="answer-option">
-                <input type="radio" name="correct_answer_${questionCount}" value="${i}" ${data.correctAnswer === i ? 'checked' : ''} required>
+                <input type="radio" name="correct_answer_${questionNumber}" value="${i}" ${data.correctAnswer === i ? 'checked' : ''} required>
                 <input type="text" class="option" placeholder="Opção ${i + 1}" value="${answerOptions[i]?.text || ''}" ${type === 'true_false' ? 'readonly' : ''} required>
             </div>
         `;
@@ -74,8 +103,14 @@ createQuizForm.addEventListener('submit', (e) => {
         const title = block.querySelector('.question-title').value;
         const questionType = block.querySelector('.question-type-select').value;
         const options = Array.from(block.querySelectorAll('.option')).map(input => input.value);
-        const correctAnswer = parseInt(block.querySelector('input[type="radio"]:checked').value);
-
+        const correctAnswerInput = block.querySelector('input[type="radio"]:checked');
+        
+        if (!correctAnswerInput) {
+            alert('Por favor, selecione uma resposta correta para cada pergunta.');
+            throw new Error("Resposta correta não selecionada.");
+        }
+        
+        const correctAnswer = parseInt(correctAnswerInput.value);
         quizData.questions.push({ title, questionType, options, correctAnswer });
     });
 
@@ -91,7 +126,7 @@ socket.on('quizSavedSuccessfully', () => {
     window.location.href = '/admin-panel.html';
 });
 
-// --- LÓGICA DE EDIÇÃO ---
+// Lógica de Edição
 window.addEventListener('load', () => {
     const urlParams = new URLSearchParams(window.location.search);
     quizIdToEdit = urlParams.get('edit');
@@ -102,12 +137,14 @@ window.addEventListener('load', () => {
         saveQuizBtn.textContent = 'Atualizar Quiz';
         socket.emit('getQuizForEdit', quizIdToEdit);
     } else {
-        addQuestion(); // Adiciona a primeira pergunta em branco para um novo quiz
+        addQuestion();
     }
 });
 
 socket.on('quizDataForEdit', (quiz) => {
     quizTitleInput.value = quiz.title;
+    questionsContainer.innerHTML = ''; // Limpa o container antes de preencher
+    questionCount = 0; // Reseta a contagem
     quiz.questions.forEach(questionData => {
         addQuestion(questionData);
     });

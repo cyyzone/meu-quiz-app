@@ -36,15 +36,20 @@ socket.on('savedQuizzesList', (quizzes) => {
         return;
     }
     quizzes.forEach(quiz => {
-        const quizItem = document.createElement('div');
-        quizItem.style.display = 'flex';
-        quizItem.style.justifyContent = 'space-between';
-        quizItem.style.alignItems = 'center';
-        quizItem.style.marginBottom = '1rem';
-        quizItem.innerHTML = `<h3>${quiz.title}</h3><div><button class="button start-quiz-btn" data-quiz-id="${quiz._id}">Iniciar</button><button class="button edit-quiz-btn" data-quiz-id="${quiz._id}">Editar</button><button class="button delete-quiz-btn" data-quiz-id="${quiz._id}">Excluir</button></div>`;
-        quizListContainer.appendChild(quizItem);
-    });
-    
+    const quizItem = document.createElement('div');
+    quizItem.classList.add('quiz-item'); 
+    quizItem.innerHTML = `
+    <h3>${quiz.title}</h3>
+    <div class="quiz-item-buttons">
+        <button class="button start-quiz-btn" data-quiz-id="${quiz._id}">Iniciar</button>
+        <button class="button edit-quiz-btn" data-quiz-id="${quiz._id}">Editar</button>
+        <button class="button delete-quiz-btn" data-quiz-id="${quiz._id}">Excluir</button>
+        <a href="/analytics.html?quizId=${quiz._id}" class="button">Estatísticas</a>
+    </div>
+`;
+    quizListContainer.appendChild(quizItem);
+});
+
     document.querySelectorAll('.start-quiz-btn').forEach(button => button.addEventListener('click', (event) => socket.emit('startGameFromDB', event.target.dataset.quizId)));
     document.querySelectorAll('.edit-quiz-btn').forEach(button => button.addEventListener('click', (event) => { window.location.href = `/admin.html?edit=${event.target.dataset.quizId}`; }));
     document.querySelectorAll('.delete-quiz-btn').forEach(button => button.addEventListener('click', (event) => { if (confirm('Tem certeza?')) { socket.emit('deleteQuiz', event.target.dataset.quizId); } }));
@@ -83,7 +88,7 @@ startGameBtn.addEventListener('click', () => {
     startGameBtn.textContent = 'Jogo em andamento...';
 });
 
-// --- LISTENERS PARA ACOMPANHAR O JOGO (VERSÃO FINAL) ---
+// --- LISTENERS PARA ACOMPANHAR O JOGO---
 socket.on('gameStarted', () => {
     gameLobbyView.style.display = 'none';
     adminGameView.style.display = 'block';
