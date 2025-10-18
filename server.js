@@ -40,10 +40,13 @@ const GameSession = mongoose.model('GameSession', gameSessionSchema);
 
 // NOVO SCHEMA 2: Guarda as estatísticas de cada pergunta individualmente
 const questionStatSchema = new mongoose.Schema({
-    quizId: { type: mongoose.Schema.Types.ObjectId, ref: 'Quiz' },     // Referência ao quiz
-    questionIndex: Number, // O índice da pergunta no array do quiz (0, 1, 2...)
-    correctAnswers: { type: Number, default: 0 }, // Quantas vezes foi respondida corretamente
-    incorrectAnswers: { type: Number, default: 0 } // Quantas vezes foi respondida incorretamente
+    quizId: { type: mongoose.Schema.Types.ObjectId, ref: 'Quiz' },
+    questionIndex: Number,
+    // Agora guardamos um array com o resultado de cada partida
+    gameResults: [{
+        totalAnswers: Number,
+        incorrectAnswers: Number
+    }]
 });
 const QuestionStat = mongoose.model('QuestionStat', questionStatSchema);
 
@@ -90,32 +93,38 @@ app.get('/admin.html', isAdmin, (req, res) => {
 app.use(express.static('public'));
 
 // NOVA ROTA DE API PARA BUSCAR ESTATÍSTICAS
+// Em server.js, substitua a rota da API de estatísticas
+
 app.get('/api/quiz/:quizId/stats', isAdmin, async (req, res) => {
     try {
         const quizId = req.params.quizId;
-        
-        // 1. Conta quantas vezes o quiz foi jogado
         const playCount = await GameSession.countDocuments({ quizId: quizId });
-        
-        // 2. Busca as estatísticas de todas as perguntas do quiz
         const questionStats = await QuestionStat.find({ quizId: quizId });
-
-        // 3. Busca os dados do quiz para pegar os títulos das perguntas
         const quiz = await Quiz.findById(quizId);
         
-        // Formata os dados para enviar ao frontend
+        // --- NOVA LÓGICA DE CÁLCULO DA MÉDIA ---
         const formattedStats = quiz.questions.map((question, index) => {
             const stat = questionStats.find(s => s.questionIndex === index);
-            const correct = stat ? stat.correctAnswers : 0;
-            const incorrect = stat ? stat.incorrectAnswers : 0;
-            const total = correct + incorrect;
-            const errorRate = total > 0 ? (incorrect / total) * 100 : 0;
+            
+            if (!stat || stat.gameResults.length === 0) {
+                return { questionTitle: question.title, averageErrorRate: '0.0' };
+            }
+
+            // 1. Calcula o percentual de erro para cada partida e soma tudo
+            const sumOfErrorRates = stat.gameResults.reduce((sum, result) => {
+                const errorRateForGame = (result.incorrectAnswers / result.totalAnswers) * 100;
+                return sum + errorRateForGame;
+            }, 0);
+
+            // 2. Tira a média
+            const averageErrorRate = sumOfErrorRates / stat.gameResults.length;
 
             return {
                 questionTitle: question.title,
-                errorRate: errorRate.toFixed(1) // Arredonda para 1 casa decimal
+                averageErrorRate: averageErrorRate.toFixed(1)
             };
         });
+        // --- FIM DA NOVA LÓGICA ---
 
         res.json({
             playCount: playCount,
@@ -130,7 +139,8 @@ app.get('/api/quiz/:quizId/stats', isAdmin, async (req, res) => {
 const games = {};
 
 // Função que mostra os resultados da rodada e agenda a próxima
-async function showRoundResults(gameCode) { // A função agora é async
+// Em server.js, substitua a função showRoundResults inteira
+async function showRoundResults(gameCode) {
     const game = games[gameCode];
     if (!game) return;
 
@@ -140,23 +150,38 @@ async function showRoundResults(gameCode) { // A função agora é async
 
     const currentQuestion = game.quiz.questions[game.currentState.questionIndex];
     
-    // --- LÓGICA DE REGISTRO DE ESTATÍSTICAS ---
+    // --- NOVA LÓGICA DE REGISTRO DE ESTATÍSTICAS ---
     const correctCount = game.answeredPlayers.filter(pId => {
         const player = game.players.find(p => p.id === pId);
-        // Verifica se a última pontuação do jogador aumentou
         return player && player.lastScoreIncrease > 0; 
     }).length;
     
     const incorrectCount = game.answeredPlayers.length - correctCount;
+    const totalAnswers = game.answeredPlayers.length;
 
-    // Atualiza (ou cria) as estatísticas para esta pergunta no DB
-    await QuestionStat.findOneAndUpdate(
-        { quizId: game.quiz._id, questionIndex: game.currentState.questionIndex },
-        { $inc: { correctAnswers: correctCount, incorrectAnswers: incorrectCount } },
-        { upsert: true, new: true } // 'upsert: true' cria o documento se ele não existir
-    );
-    // --- FIM DA LÓGICA DE REGISTRO ---
-    io.to(gameCode).emit('showResults', { correctAnswerIndex: currentQuestion.correctAnswer, players: game.players });
+    // Só registra se alguém respondeu
+    if (totalAnswers > 0) {
+        // Adiciona um novo objeto de resultado ao array 'gameResults'
+        await QuestionStat.findOneAndUpdate(
+            { quizId: game.quiz._id, questionIndex: game.currentState.questionIndex },
+            { 
+                $push: { // O comando '$push' adiciona um item a um array
+                    gameResults: { 
+                        totalAnswers: totalAnswers,
+                        incorrectAnswers: incorrectCount 
+                    }
+                } 
+            },
+            { upsert: true }
+        );
+    }
+    // --- FIM DA NOVA LÓGICA ---
+
+    io.to(gameCode).emit('showResults', {
+        correctAnswerIndex: currentQuestion.correctAnswer,
+        players: game.players
+    });
+
     game.nextRoundTimer = setTimeout(() => {
         game.currentState.questionIndex++;
         handleGameRound(gameCode);

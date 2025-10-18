@@ -28,9 +28,9 @@ window.addEventListener('load', async () => {
     const statItem = document.createElement('div');
     statItem.classList.add('stat-item'); // <-- USA A NOVA CLASSE
     statItem.innerHTML = `
-        <p style="font-weight: bold; margin: 0;">${stat.questionTitle}</p>
-        <p style="margin: 0;">Percentual de Erros: <strong style="color: var(--feedback-wrong);">${stat.errorRate}%</strong></p>
-    `;
+    <p style="font-weight: bold; margin: 0;">${stat.questionTitle}</p>
+    <p style="margin: 0;">Média de Erros por Partida: <strong style="color: var(--feedback-wrong);">${stat.averageErrorRate}%</strong></p>
+`;
     statsContainer.appendChild(statItem);
 });
 
