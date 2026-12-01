@@ -9,6 +9,7 @@ const gameOverView = document.getElementById('game-over-view');
 const questionTitle = document.getElementById('question-title');
 const optionsContainer = document.getElementById('options-container');
 const timerDisplay = document.getElementById('timer');
+const answerComment = document.getElementById('answer-comment');
 
 // Elementos dos Resultados
 const scoreboard = document.getElementById('scoreboard');
@@ -44,6 +45,8 @@ function displayQuestion(question, duration) {
     questionView.style.display = 'block';
 
     questionTitle.textContent = question.title;
+    answerComment.style.display = 'none';
+    answerComment.textContent = '';
     optionsContainer.innerHTML = '';
     
     stopAllSounds();
@@ -93,7 +96,7 @@ socket.on('nextQuestion', (data) => {
 // =================================================================
 // LÓGICA DE FEEDBACK VISUAL PARA O JOGADOR
 // =================================================================
-socket.on('showResults', ({ correctAnswerIndex, players }) => {
+socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
     clearInterval(timerInterval);
     stopAllSounds();
 
@@ -124,7 +127,14 @@ socket.on('showResults', ({ correctAnswerIndex, players }) => {
         }
     }
     
+    // Mostra o comentário da pergunta (se houver)
+    if (comment) {
+        answerComment.textContent = comment;
+        answerComment.style.display = 'block';
+    }
+
     // Aguarda alguns segundos para o jogador ver o feedback antes de mostrar o placar
+    // (mais tempo quando há comentário para ler)
     setTimeout(() => {
         questionView.style.display = 'none';
         resultsView.style.display = 'block';
@@ -137,7 +147,7 @@ socket.on('showResults', ({ correctAnswerIndex, players }) => {
                 scoreboard.appendChild(li);
             });
         }
-    }, 4000); // 4 segundos para ver o resultado da pergunta
+    }, comment ? 9000 : 4000); // 9s com comentário, 4s sem
 });
 
 

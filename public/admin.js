@@ -4,6 +4,7 @@ const createQuizForm = document.getElementById('create-quiz-form');
 const questionsContainer = document.getElementById('questions-container');
 const addQuestionBtn = document.getElementById('add-question-btn');
 const quizTitleInput = document.getElementById('quiz-title');
+const quizTimeInput = document.getElementById('quiz-time');
 const formTitle = document.getElementById('form-title');
 const saveQuizBtn = document.getElementById('save-quiz-btn');
 
@@ -44,7 +45,9 @@ function addQuestion(data = {}) {
             <option value="true_false" ${questionType === 'true_false' ? 'selected' : ''}>Verdadeiro / Falso</option>
         </select>
         <div class="options-wrapper"></div>
+        <textarea class="question-comment" rows="3" placeholder="Comentário exibido após a resposta (opcional)"></textarea>
     `;
+    questionDiv.querySelector('.question-comment').value = data.comment || '';
     questionsContainer.appendChild(questionDiv);
 
     // Lógica do botão de exclusão
@@ -96,6 +99,7 @@ createQuizForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const quizData = {
         title: quizTitleInput.value,
+        timeLimit: parseInt(quizTimeInput.value, 10) || 50,
         questions: []
     };
 
@@ -111,7 +115,8 @@ createQuizForm.addEventListener('submit', (e) => {
         }
         
         const correctAnswer = parseInt(correctAnswerInput.value);
-        quizData.questions.push({ title, questionType, options, correctAnswer });
+        const comment = block.querySelector('.question-comment').value.trim();
+        quizData.questions.push({ title, questionType, options, correctAnswer, comment });
     });
 
     if (editMode) {
@@ -143,6 +148,7 @@ window.addEventListener('load', () => {
 
 socket.on('quizDataForEdit', (quiz) => {
     quizTitleInput.value = quiz.title;
+    quizTimeInput.value = quiz.timeLimit || 50;
     questionsContainer.innerHTML = ''; // Limpa o container antes de preencher
     questionCount = 0; // Reseta a contagem
     quiz.questions.forEach(questionData => {
