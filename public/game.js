@@ -17,6 +17,9 @@ const finalScoreboard = document.getElementById('final-scoreboard');
 
 const gameCode = sessionStorage.getItem('gameCode');
 const nickname = sessionStorage.getItem('nickname');
+if (!gameCode || !nickname) {
+    window.location.href = 'join.html';
+}
 
 // Carregando os sons
 const correctSound = new Audio('/sounds/correct-6033.mp3');
@@ -25,48 +28,63 @@ const tickSound = new Audio('/sounds/cronometro-27638.mp3');
 const victorySound = new Audio('/sounds/claps-29454.mp3');
 tickSound.loop = true;
 
+function playSound(sound) {
+    sound.play().catch(() => { /* navegador pode bloquear som sem interação */ });
+}
+
 function stopAllSounds() {
-    tickSound.pause();
-    tickSound.currentTime = 0;
-    correctSound.pause();
-    correctSound.currentTime = 0;
-    wrongSound.pause();
-    wrongSound.currentTime = 0;
+    [tickSound, correctSound, wrongSound].forEach(sound => {
+        sound.pause();
+        sound.currentTime = 0;
+    });
 }
 
 let timerInterval;
 let selectedAnswerIndex = null; // Guarda a resposta do jogador
 
-// Função para exibir uma nova pergunta
-function displayQuestion(question, duration) {
-    selectedAnswerIndex = null;
-    resultsView.style.display = 'none';
-    gameOverView.style.display = 'none';
-    questionView.style.display = 'block';
+function showOnly(view) {
+    [questionView, resultsView, gameOverView].forEach(v => { v.style.display = v === view ? 'block' : 'none'; });
+}
 
+function renderScoreboard(listElement, players) {
+    listElement.innerHTML = '';
+    (players || []).slice().sort((a, b) => b.score - a.score).forEach(player => {
+        const li = document.createElement('li');
+        li.textContent = `${player.name}: ${player.score}`;
+        listElement.appendChild(li);
+    });
+}
+
+function startTimer(remainingMs) {
+    clearInterval(timerInterval);
+    const endTime = Date.now() + remainingMs;
+    const update = () => {
+        const secondsLeft = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+        timerDisplay.textContent = `Tempo: ${secondsLeft}`;
+        if (secondsLeft <= 0) { clearInterval(timerInterval); }
+    };
+    update();
+    timerInterval = setInterval(update, 1000);
+}
+
+// Monta a pergunta na tela. answered = índice já respondido (ao reconectar) ou null
+function renderQuestion(question, answered = null) {
+    selectedAnswerIndex = answered;
+    showOnly(questionView);
     setQuizText(questionTitle, question.title);
     answerComment.style.display = 'none';
     answerComment.textContent = '';
+    timerDisplay.textContent = '';
     optionsContainer.innerHTML = '';
-    
-    stopAllSounds();
-    tickSound.play();
-
-    let timeLeft = duration / 1000;
-    timerDisplay.textContent = `Tempo: ${timeLeft}`;
-    clearInterval(timerInterval);
-    timerInterval = setInterval(() => {
-        timeLeft--;
-        timerDisplay.textContent = `Tempo: ${timeLeft > 0 ? timeLeft : 0}`;
-        if (timeLeft <= 0) {
-            clearInterval(timerInterval);
-        }
-    }, 1000);
 
     question.options.forEach((option, index) => {
         const button = document.createElement('button');
         setQuizText(button, option);
         button.classList.add('option-btn');
+        if (answered !== null) {
+            button.disabled = true;
+            if (index === answered) button.classList.add('selected-answer');
+        }
         button.onclick = () => {
             selectedAnswerIndex = index; // Guarda o índice da resposta clicada
             document.querySelectorAll('.option-btn').forEach(btn => btn.disabled = true);
@@ -77,57 +95,33 @@ function displayQuestion(question, duration) {
     });
 }
 
-socket.on('connect', () => {
-    socket.emit('playerRejoin', { gameCode, nickname });
-});
-
-// Carrega a primeira pergunta
-const firstQuestionData = JSON.parse(sessionStorage.getItem('currentQuestionData'));
-if (firstQuestionData) {
-    displayQuestion(firstQuestionData.question, firstQuestionData.duration);
-    sessionStorage.removeItem('currentQuestionData');
+function startQuestion(question, remainingMs, answered = null) {
+    renderQuestion(question, answered);
+    stopAllSounds();
+    if (answered === null && remainingMs > 0) playSound(tickSound);
+    startTimer(remainingMs);
 }
 
-// Ouve por novas perguntas
-socket.on('nextQuestion', (data) => {
-    displayQuestion(data.question, data.duration);
-});
-
-// =================================================================
-// LÓGICA DE FEEDBACK VISUAL PARA O JOGADOR
-// =================================================================
-socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
+// Mostra resposta certa/errada, comentário e placar
+function renderResults({ correctAnswerIndex, comment, players }, withSound) {
     clearInterval(timerInterval);
     stopAllSounds();
 
-    const allOptionBtns = optionsContainer.querySelectorAll('.option-btn');
     let answeredCorrectly = false;
-
-    // Pinta os botões de acordo com a resposta
-    allOptionBtns.forEach((btn, index) => {
-        // Pinta a resposta correta de verde
+    optionsContainer.querySelectorAll('.option-btn').forEach((btn, index) => {
+        btn.disabled = true;
         if (index === correctAnswerIndex) {
             btn.classList.add('correct-answer');
-            if (index === selectedAnswerIndex) {
-                answeredCorrectly = true; // Confirma que o jogador acertou
-            }
-        } 
-        // Se o jogador selecionou esta resposta E ela estava errada, pinta de vermelho
-        else if (index === selectedAnswerIndex) {
+            if (index === selectedAnswerIndex) answeredCorrectly = true;
+        } else if (index === selectedAnswerIndex) {
             btn.classList.add('wrong-answer');
         }
     });
 
-    // Toca o som de certo ou errado (apenas se o jogador respondeu)
-    if (selectedAnswerIndex !== null) {
-        if (answeredCorrectly) {
-            correctSound.play();
-        } else {
-            wrongSound.play();
-        }
+    if (withSound && selectedAnswerIndex !== null) {
+        playSound(answeredCorrectly ? correctSound : wrongSound);
     }
-    
-    // Mostra o comentário da pergunta (se houver)
+
     if (comment) {
         setQuizText(answerComment, comment);
         answerComment.style.display = 'block';
@@ -136,38 +130,77 @@ socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
     // A resposta e o comentário ficam na tela; o placar aparece logo abaixo.
     // O jogo só segue quando o apresentador liberar a próxima pergunta.
     timerDisplay.textContent = '';
-    scoreboard.innerHTML = '';
-    if (players && Array.isArray(players)) {
-        players.sort((a, b) => b.score - a.score).forEach(player => {
-            const li = document.createElement('li');
-            li.textContent = `${player.name}: ${player.score}`;
-            scoreboard.appendChild(li);
-        });
-    }
+    renderScoreboard(scoreboard, players);
     resultsView.style.display = 'block';
-});
+}
 
-
-socket.on('gameEnd', (players) => {
+function renderGameOver(players, withSound) {
     clearInterval(timerInterval);
     stopAllSounds();
-    victorySound.play();
+    if (withSound) playSound(victorySound);
+    showOnly(gameOverView);
 
-    questionView.style.display = 'none';
-    resultsView.style.display = 'none';
-    gameOverView.style.display = 'block';
-
-    const sortedPlayers = players.sort((a, b) => b.score - a.score);
-
+    const sortedPlayers = (players || []).slice().sort((a, b) => b.score - a.score);
     if (sortedPlayers.length > 0) {
-        const winnerName = document.getElementById('winner-name');
-        winnerName.textContent = `Vencedor: ${sortedPlayers[0].name}!`;
+        document.getElementById('winner-name').textContent = `Vencedor: ${sortedPlayers[0].name}!`;
     }
+    renderScoreboard(finalScoreboard, sortedPlayers);
+}
 
-    finalScoreboard.innerHTML = '';
-    sortedPlayers.forEach(player => {
-        const li = document.createElement('li');
-        li.textContent = `${player.name}: ${player.score}`;
-        finalScoreboard.appendChild(li);
-    });
+function renderWaiting(message) {
+    clearInterval(timerInterval);
+    showOnly(questionView);
+    questionTitle.textContent = message;
+    optionsContainer.innerHTML = '';
+    answerComment.style.display = 'none';
+    timerDisplay.textContent = '';
+}
+
+// --- CONEXÃO / RECONEXÃO ---
+socket.on('connect', () => {
+    socket.emit('playerRejoin', { gameCode, nickname });
+});
+
+// Servidor informa em que ponto o jogo está (ao abrir a página ou reconectar)
+socket.on('syncState', (state) => {
+    switch (state.phase) {
+        case 'lobby':
+            window.location.href = 'lobby.html';
+            break;
+        case 'question':
+            startQuestion(state.question, state.remaining, state.selectedAnswerIndex);
+            break;
+        case 'results':
+            renderQuestion(state.question, state.selectedAnswerIndex);
+            renderResults(state, false);
+            break;
+        case 'ended':
+            renderGameOver(state.players, false);
+            break;
+        default:
+            renderWaiting('Preparando a próxima pergunta...');
+    }
+});
+
+socket.on('gameNotFound', () => {
+    renderWaiting('Este jogo não está mais disponível.');
+    timerDisplay.innerHTML = '<a href="/" class="button">Voltar ao Início</a>';
+    sessionStorage.removeItem('gameCode');
+});
+
+socket.on('disconnect', () => {
+    timerDisplay.textContent = 'Conexão perdida. Reconectando...';
+});
+
+// --- EVENTOS DO JOGO ---
+socket.on('nextQuestion', (data) => {
+    startQuestion(data.question, data.duration);
+});
+
+socket.on('showResults', (data) => {
+    renderResults(data, true);
+});
+
+socket.on('gameEnd', (players) => {
+    renderGameOver(players, true);
 });

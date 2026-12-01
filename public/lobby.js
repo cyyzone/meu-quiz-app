@@ -12,40 +12,48 @@ if (!gameCode || !nickname) {
 
 gameCodeDisplay.textContent = gameCode;
 
-// Função para desenhar a lista de jogadores na tela
+// Desenha a lista de jogadores na tela (quem caiu aparece como offline)
 function renderPlayerList(players) {
     playerList.innerHTML = '';
     if (players && Array.isArray(players)) {
         players.forEach(player => {
             const li = document.createElement('li');
-            li.textContent = player.name;
+            li.textContent = player.connected === false ? `${player.name} (offline)` : player.name;
             playerList.appendChild(li);
         });
     }
 }
 
-// Pega a lista inicial salva e já a exibe ao carregar a página
+// Lista inicial salva na tela de entrada
 try {
-    const initialPlayers = JSON.parse(sessionStorage.getItem('initialPlayers'));
-    renderPlayerList(initialPlayers);
-    sessionStorage.removeItem('initialPlayers'); // Limpa para não usar de novo
+    renderPlayerList(JSON.parse(sessionStorage.getItem('initialPlayers')));
+    sessionStorage.removeItem('initialPlayers');
 } catch (error) {
     console.error("Erro ao processar lista de jogadores iniciais:", error);
 }
-
 
 socket.on('connect', () => {
     socket.emit('playerRejoin', { gameCode, nickname });
 });
 
-// Ouve por atualizações futuras (quando outros jogadores entrarem)
+// Se o jogo já começou (ex.: reconectou no meio), vai direto para a tela do jogo
+socket.on('syncState', (state) => {
+    renderPlayerList(state.players);
+    if (state.phase !== 'lobby') {
+        window.location.href = 'game.html';
+    }
+});
+
+socket.on('gameNotFound', () => {
+    alert('Este jogo não está mais disponível.');
+    sessionStorage.removeItem('gameCode');
+    window.location.href = 'join.html';
+});
+
 socket.on('updatePlayerList', (players) => {
     renderPlayerList(players);
 });
 
-// Em public/lobby.js
-socket.on('nextQuestion', (data) => {
-    // Salva o objeto completo (pergunta + duração)
-    sessionStorage.setItem('currentQuestionData', JSON.stringify(data));
+socket.on('nextQuestion', () => {
     window.location.href = 'game.html';
 });
