@@ -14,6 +14,11 @@ window.addEventListener('load', () => {
         gameCodeInput.value = gameCodeFromURL;
         nicknameInput.focus();
     }
+    // Preenche o último apelido usado (facilita voltar ao jogo com a mesma pontuação)
+    try {
+        const lastNickname = localStorage.getItem('lastNickname');
+        if (lastNickname && !nicknameInput.value) nicknameInput.value = lastNickname;
+    } catch (e) { /* localStorage indisponível */ }
 });
 
 if (joinForm) {
@@ -33,13 +38,14 @@ if (joinForm) {
 }
 
 
-socket.on('joinSuccess', ({ gameCode, players }) => {
+socket.on('joinSuccess', ({ gameCode, nickname, players, started }) => {
     console.log('DEBUG: Servidor respondeu com "joinSuccess". Redirecionando...');
     sessionStorage.setItem('gameCode', gameCode);
-    sessionStorage.setItem('nickname', nicknameInput.value);
+    sessionStorage.setItem('nickname', nickname);
     sessionStorage.setItem('initialPlayers', JSON.stringify(players));
-    
-    window.location.href = 'lobby.html';
+    try { localStorage.setItem('lastNickname', nickname); } catch (e) { /* ignora */ }
+    // Se o jogo já começou (jogador voltando), vai direto para a tela do jogo
+    window.location.href = started ? 'game.html' : 'lobby.html';
 });
 
 socket.on('joinError', (message) => {

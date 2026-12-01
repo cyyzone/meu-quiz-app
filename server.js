@@ -135,7 +135,77 @@ app.use(express.static('public'));
 
 
 // --- LÓGICA DO JOGO E SOCKET.IO ---
+// Os jogos ficam na memória do servidor. Cada jogador é identificado pelo NOME
+// (e não pelo socket.id, que muda a cada reconexão), então quem cai e volta
+// mantém a pontuação.
 const games = {};
+const ENDED_GAME_TTL = 30 * 60 * 1000; // jogo encerrado fica disponível 30 min para quem reconectar
+
+function normalizeName(name) {
+    return String(name || '').trim().toLowerCase();
+}
+
+function findPlayerByName(game, name) {
+    const key = normalizeName(name);
+    return game.players.find(p => normalizeName(p.name) === key);
+}
+
+// Lista enviada para as telas (sem dados internos)
+function publicPlayers(game) {
+    return game.players.map(p => ({ name: p.name, score: p.score, connected: p.connected }));
+}
+
+function connectedCount(game) {
+    return game.players.filter(p => p.connected).length;
+}
+
+function publicQuestion(question) {
+    const { title, options, questionType } = question;
+    return { title, options, questionType };
+}
+
+function broadcastPlayers(gameCode) {
+    const game = games[gameCode];
+    if (!game) return;
+    io.to(gameCode).emit('updatePlayerList', publicPlayers(game));
+    if (game.phase === 'question') {
+        io.to(gameCode).emit('updateAnswerCount', game.answeredNames.length, connectedCount(game));
+    }
+}
+
+function resultsPayload(game) {
+    const question = game.quiz.questions[game.currentState.questionIndex];
+    return {
+        correctAnswerIndex: question.correctAnswer,
+        comment: question.comment || '',
+        players: publicPlayers(game),
+        isLastQuestion: game.currentState.questionIndex >= game.quiz.questions.length - 1
+    };
+}
+
+// Estado atual do jogo para alguém que acabou de (re)conectar
+function stateFor(game, playerName = null) {
+    const player = playerName ? findPlayerByName(game, playerName) : null;
+    const base = { phase: game.phase, gameCode: game.code, players: publicPlayers(game) };
+
+    if (game.phase === 'question' || game.phase === 'results') {
+        const question = game.quiz.questions[game.currentState.questionIndex];
+        base.question = publicQuestion(question);
+        base.questionNumber = game.currentState.questionIndex + 1;
+        base.totalQuestions = game.quiz.questions.length;
+        base.selectedAnswerIndex = player && player.answerIndex !== undefined ? player.answerIndex : null;
+    }
+    if (game.phase === 'question') {
+        const elapsed = Date.now() - game.currentState.startTime;
+        base.remaining = Math.max(0, game.currentState.duration - elapsed);
+        base.answeredCount = game.answeredNames.length;
+        base.connectedCount = connectedCount(game);
+    }
+    if (game.phase === 'results') {
+        Object.assign(base, resultsPayload(game));
+    }
+    return base;
+}
 
 async function showRoundResults(gameCode) {
     const game = games[gameCode];
@@ -143,58 +213,73 @@ async function showRoundResults(gameCode) {
     game.phase = 'results';
     if (game.roundTimer) { clearTimeout(game.roundTimer); }
 
-    const currentQuestion = game.quiz.questions[game.currentState.questionIndex];
-    
-    const correctCount = game.answeredPlayers.filter(pId => {
-        const player = game.players.find(p => p.id === pId);
-        return player && player.lastScoreIncrease > 0; 
+    const totalAnswers = game.answeredNames.length;
+    const correctCount = game.answeredNames.filter(name => {
+        const player = findPlayerByName(game, name);
+        return player && player.lastScoreIncrease > 0;
     }).length;
-    
-    const incorrectCount = game.answeredPlayers.length - correctCount;
-    const totalAnswers = game.answeredPlayers.length;
+    const incorrectCount = totalAnswers - correctCount;
 
     if (totalAnswers > 0) {
-        await QuestionStat.findOneAndUpdate(
-            { quizId: game.quiz._id, questionIndex: game.currentState.questionIndex },
-            { $push: { gameResults: { totalAnswers: totalAnswers, incorrectAnswers: incorrectCount } } },
-            { upsert: true }
-        );
+        try {
+            await QuestionStat.findOneAndUpdate(
+                { quizId: game.quiz._id, questionIndex: game.currentState.questionIndex },
+                { $push: { gameResults: { totalAnswers: totalAnswers, incorrectAnswers: incorrectCount } } },
+                { upsert: true }
+            );
+        } catch (err) { console.error('Erro ao salvar estatística da pergunta:', err); }
     }
 
-    io.to(gameCode).emit('showResults', {
-        correctAnswerIndex: currentQuestion.correctAnswer,
-        comment: currentQuestion.comment || '',
-        players: game.players
-    });
-
     // O jogo fica pausado aqui até o apresentador clicar em "Próxima pergunta"
-    const isLastQuestion = game.currentState.questionIndex >= game.quiz.questions.length - 1;
-    io.to(game.hostId).emit('waitingForHost', { isLastQuestion });
+    io.to(gameCode).emit('showResults', resultsPayload(game));
 }
 
 function handleGameRound(gameCode) {
     const game = games[gameCode];
     if (!game) return;
     const questionIndex = game.currentState.questionIndex;
+
     if (questionIndex >= game.quiz.questions.length) {
-        const session = new GameSession({
-            quizId: game.quiz._id,
-            playerCount: game.players.length
-        });
-        session.save();
-        
-        io.to(gameCode).emit('gameEnd', game.players);
-        delete games[gameCode];
+        game.phase = 'ended';
+        new GameSession({ quizId: game.quiz._id, playerCount: game.players.length })
+            .save()
+            .catch(err => console.error('Erro ao salvar sessão do jogo:', err));
+        io.to(gameCode).emit('gameEnd', publicPlayers(game));
+        setTimeout(() => { delete games[gameCode]; }, ENDED_GAME_TTL);
         return;
     }
+
     const currentQuestion = game.quiz.questions[questionIndex];
-    game.answeredPlayers = [];
+    game.answeredNames = [];
+    game.players.forEach(p => { p.lastScoreIncrease = 0; delete p.answerIndex; });
     game.phase = 'question';
     game.currentState.startTime = Date.now();
-    const { title, options, questionType } = currentQuestion;
-    const duration = getQuestionDuration(game.quiz);
-    io.to(gameCode).emit('nextQuestion', { question: { title, options, questionType }, duration });
-    game.roundTimer = setTimeout(() => { showRoundResults(gameCode); }, duration);
+    game.currentState.duration = getQuestionDuration(game.quiz);
+
+    io.to(gameCode).emit('nextQuestion', {
+        question: publicQuestion(currentQuestion),
+        duration: game.currentState.duration,
+        questionNumber: questionIndex + 1,
+        totalQuestions: game.quiz.questions.length,
+        connectedCount: connectedCount(game)
+    });
+    game.roundTimer = setTimeout(() => { showRoundResults(gameCode); }, game.currentState.duration);
+}
+
+// Coloca o jogador (novo ou que voltou) na partida e devolve o objeto dele
+function attachPlayer(game, socket, nickname) {
+    let player = findPlayerByName(game, nickname);
+    if (player) {
+        player.id = socket.id;
+        player.connected = true;
+    } else {
+        player = { id: socket.id, name: String(nickname).trim(), score: 0, lastScoreIncrease: 0, connected: true };
+        game.players.push(player);
+    }
+    socket.join(game.code);
+    socket.data.gameCode = game.code;
+    socket.data.playerName = player.name;
+    return player;
 }
 
 io.on('connection', (socket) => {
@@ -241,11 +326,13 @@ io.on('connection', (socket) => {
         try {
             const quiz = await Quiz.findById(quizId);
             if (quiz) {
-                const gameCode = Math.floor(10000 + Math.random() * 90000).toString();
+                let gameCode;
+                do { gameCode = Math.floor(10000 + Math.random() * 90000).toString(); } while (games[gameCode]);
                 games[gameCode] = {
+                    code: gameCode,
                     quiz: quiz.toObject(), players: [], hostId: socket.id,
-                    currentState: { questionIndex: -1 }, 
-                    answeredPlayers: [], roundTimer: null, phase: 'lobby',
+                    currentState: { questionIndex: -1 },
+                    answeredNames: [], roundTimer: null, phase: 'lobby',
                     hostKey: crypto.randomBytes(16).toString('hex') // identifica o apresentador mesmo se a conexão cair
                 };
                 socket.join(gameCode);
@@ -254,110 +341,132 @@ io.on('connection', (socket) => {
         } catch (err) { console.error("Erro ao iniciar jogo a partir do DB:", err); }
     });
 
-    socket.on('startGame', (gameCode) => {
+    socket.on('startGame', (payload) => {
+        // aceita o formato antigo (só o código) e o novo ({ gameCode, hostKey })
+        const { gameCode, hostKey } = typeof payload === 'object' && payload ? payload : { gameCode: payload };
         const game = games[gameCode];
-        if (game && game.hostId === socket.id) {
-            if (game.currentState.questionIndex !== -1) { return; }
-            io.to(gameCode).emit('gameStarted');
-            game.currentState.questionIndex = 0;
-            setTimeout(() => {
-                handleGameRound(gameCode);
-            }, 100);
-        }
+        if (!game || game.phase !== 'lobby') { return; }
+        if (game.hostKey !== hostKey && game.hostId !== socket.id) { return; }
+        game.hostId = socket.id;
+        game.phase = 'transition';
+        io.to(gameCode).emit('gameStarted');
+        game.currentState.questionIndex = 0;
+        setTimeout(() => { handleGameRound(gameCode); }, 100);
     });
-    
-    // Apresentador libera a próxima pergunta (ou o resultado final)
-    // Apresentador reconectou (o socket.id muda a cada reconexão)
+
+    // Apresentador reconectou ou recarregou a página: volta a controlar o jogo
     socket.on('hostRejoin', ({ gameCode, hostKey } = {}) => {
         const game = games[gameCode];
-        if (!game || game.hostKey !== hostKey) { return; }
+        if (!game || game.hostKey !== hostKey) {
+            socket.emit('hostGameNotFound');
+            return;
+        }
         game.hostId = socket.id;
         socket.join(gameCode);
         console.log(`Apresentador reconectado ao jogo ${gameCode}`);
-        if (game.phase === 'results') {
-            const isLastQuestion = game.currentState.questionIndex >= game.quiz.questions.length - 1;
-            socket.emit('waitingForHost', { isLastQuestion });
-        }
+        socket.emit('hostState', stateFor(game));
     });
 
+    // Apresentador libera a próxima pergunta (ou o resultado final)
     socket.on('nextQuestionRequest', ({ gameCode, hostKey } = {}) => {
         const game = games[gameCode];
         let problem = null;
         if (!game) problem = 'Jogo não encontrado (o servidor pode ter reiniciado).';
         else if (game.hostKey !== hostKey) problem = 'Este painel não é o apresentador deste jogo.';
-        else if (game.phase !== 'results') problem = null; // clique duplicado: ignora sem erro
         if (problem) {
             console.log(`Próxima pergunta recusada (${gameCode}): ${problem}`);
             socket.emit('nextQuestionError', problem);
             return;
         }
-        if (game.phase !== 'results') { return; }
+        if (game.phase !== 'results') { return; } // clique duplicado: ignora
         game.hostId = socket.id;
         game.phase = 'transition';
         game.currentState.questionIndex++;
         handleGameRound(gameCode);
     });
 
-    socket.on('joinGame', ({ gameCode, nickname }) => {
-        if (games[gameCode]) {
-            const game = games[gameCode];
-            socket.join(gameCode);
-            game.players.push({ id: socket.id, name: nickname, score: 0 });
-            socket.emit('joinSuccess', { gameCode, players: game.players });
-            socket.to(gameCode).emit('updatePlayerList', game.players);
-        } else {
-            socket.emit('joinError', 'Código do jogo não encontrado.');
-        }
-    });
-    
-    socket.on('playerRejoin', ({ gameCode, nickname }) => {
+    // Entrada pela tela "join" (primeira vez ou voltando depois de fechar a aba)
+    socket.on('joinGame', ({ gameCode, nickname } = {}) => {
         const game = games[gameCode];
-        if (game) {
-            let player = game.players.find(p => p.name === nickname);
-            if (!player) {
-                player = { id: socket.id, name: nickname, score: 0 };
-                game.players.push(player);
-                io.to(gameCode).emit('updatePlayerList', game.players);
-            } else {
-                player.id = socket.id;
-            }
-            socket.join(gameCode);
+        const name = String(nickname || '').trim();
+        if (!game || game.phase === 'ended') {
+            socket.emit('joinError', 'Código do jogo não encontrado.');
+            return;
         }
+        if (!name) {
+            socket.emit('joinError', 'Digite um apelido.');
+            return;
+        }
+        const existing = findPlayerByName(game, name);
+        if (existing && existing.connected) {
+            socket.emit('joinError', 'Já existe um jogador conectado com esse apelido. Se for você, aguarde alguns segundos e tente de novo, ou escolha outro apelido.');
+            return;
+        }
+        const player = attachPlayer(game, socket, name);
+        socket.emit('joinSuccess', {
+            gameCode,
+            nickname: player.name,
+            players: publicPlayers(game),
+            started: game.phase !== 'lobby',
+            rejoined: !!existing
+        });
+        broadcastPlayers(gameCode);
     });
-    
-    socket.on('submitAnswer', ({ gameCode, answerIndex }) => {
+
+    // Página do lobby/jogo (re)conectou: devolve o jogador ao ponto atual da partida
+    socket.on('playerRejoin', ({ gameCode, nickname } = {}) => {
+        const game = games[gameCode];
+        if (!game || !nickname) {
+            socket.emit('gameNotFound');
+            return;
+        }
+        attachPlayer(game, socket, nickname);
+        socket.emit('syncState', stateFor(game, nickname));
+        broadcastPlayers(gameCode);
+    });
+
+    socket.on('submitAnswer', ({ gameCode, answerIndex } = {}) => {
         const game = games[gameCode];
         if (!game || game.phase !== 'question') return; // ignora respostas fora do tempo
         const player = game.players.find(p => p.id === socket.id);
-        if (!player || game.answeredPlayers.includes(socket.id)) { return; }
-        
+        if (!player || game.answeredNames.includes(normalizeName(player.name))) { return; }
+
+        game.answeredNames.push(normalizeName(player.name));
+        player.answerIndex = answerIndex;
         player.lastScoreIncrease = 0;
-        game.answeredPlayers.push(socket.id);
-        io.to(gameCode).emit('updateAnswerCount', game.answeredPlayers.length, game.players.length);
-        
+
         const question = game.quiz.questions[game.currentState.questionIndex];
         if (answerIndex === question.correctAnswer) {
             const timeTaken = Date.now() - game.currentState.startTime;
-            const duration = getQuestionDuration(game.quiz);
+            const duration = game.currentState.duration;
             const points = Math.max(500, Math.round((1 - (timeTaken / duration)) * 500) + 500);
             player.score += points;
             player.lastScoreIncrease = points;
         }
 
-        if (game.players.length > 0 && game.answeredPlayers.length === game.players.length) {
+        io.to(gameCode).emit('updateAnswerCount', game.answeredNames.length, connectedCount(game));
+        const allAnswered = game.players.filter(p => p.connected)
+            .every(p => game.answeredNames.includes(normalizeName(p.name)));
+        if (allAnswered) {
             showRoundResults(gameCode);
         }
     });
 
     socket.on('disconnect', () => {
-        for (const gameCode in games) {
-            const game = games[gameCode];
-            const playerIndex = game.players.findIndex(p => p.id === socket.id);
-            if (playerIndex !== -1) {
-                game.players.splice(playerIndex, 1);
-                io.to(gameCode).emit('updatePlayerList', game.players);
-                break;
-            }
+        const { gameCode, playerName } = socket.data || {};
+        const game = games[gameCode];
+        if (!game || !playerName) return;
+        const player = findPlayerByName(game, playerName);
+        // Só marca offline se este era o socket atual do jogador
+        // (ao trocar de página, a conexão nova pode chegar antes da antiga cair)
+        if (!player || player.id !== socket.id) return;
+        player.connected = false;
+        broadcastPlayers(gameCode);
+        // Se todos que ainda estão conectados já responderam, não precisa esperar o tempo acabar
+        if (game.phase === 'question' && connectedCount(game) > 0) {
+            const allAnswered = game.players.filter(p => p.connected)
+                .every(p => game.answeredNames.includes(normalizeName(p.name)));
+            if (allAnswered) showRoundResults(gameCode);
         }
     });
 });
