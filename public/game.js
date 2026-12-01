@@ -133,21 +133,18 @@ socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
         answerComment.style.display = 'block';
     }
 
-    // Aguarda alguns segundos para o jogador ver o feedback antes de mostrar o placar
-    // (mais tempo quando há comentário para ler)
-    setTimeout(() => {
-        questionView.style.display = 'none';
-        resultsView.style.display = 'block';
-
-        scoreboard.innerHTML = '';
-        if (players && Array.isArray(players)) {
-            players.sort((a, b) => b.score - a.score).forEach(player => {
-                const li = document.createElement('li');
-                li.textContent = `${player.name}: ${player.score}`;
-                scoreboard.appendChild(li);
-            });
-        }
-    }, comment ? 9000 : 4000); // 9s com comentário, 4s sem
+    // A resposta e o comentário ficam na tela; o placar aparece logo abaixo.
+    // O jogo só segue quando o apresentador liberar a próxima pergunta.
+    timerDisplay.textContent = '';
+    scoreboard.innerHTML = '';
+    if (players && Array.isArray(players)) {
+        players.sort((a, b) => b.score - a.score).forEach(player => {
+            const li = document.createElement('li');
+            li.textContent = `${player.name}: ${player.score}`;
+            scoreboard.appendChild(li);
+        });
+    }
+    resultsView.style.display = 'block';
 });
 
 

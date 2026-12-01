@@ -231,3 +231,10 @@ li {
     line-height: 1.5;
     white-space: pre-line;
 }
+
+/* Mensagem enquanto o apresentador não libera a próxima pergunta */
+.waiting-message {
+    margin-top: 1.5rem;
+    font-style: italic;
+    opacity: 0.8;
+}
