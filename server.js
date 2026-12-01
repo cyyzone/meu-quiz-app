@@ -4,6 +4,7 @@ const http = require('http');
 const socketIo = require('socket.io');
 const mongoose = require('mongoose');
 const path = require('path');
+const crypto = require('crypto');
 const session = require('express-session');
 
 const app = express();
@@ -244,10 +245,11 @@ io.on('connection', (socket) => {
                 games[gameCode] = {
                     quiz: quiz.toObject(), players: [], hostId: socket.id,
                     currentState: { questionIndex: -1 }, 
-                    answeredPlayers: [], roundTimer: null, phase: 'lobby'
+                    answeredPlayers: [], roundTimer: null, phase: 'lobby',
+                    hostKey: crypto.randomBytes(16).toString('hex') // identifica o apresentador mesmo se a conexão cair
                 };
                 socket.join(gameCode);
-                socket.emit('quizCreated', gameCode);
+                socket.emit('quizCreated', gameCode, games[gameCode].hostKey);
             }
         } catch (err) { console.error("Erro ao iniciar jogo a partir do DB:", err); }
     });
@@ -265,9 +267,32 @@ io.on('connection', (socket) => {
     });
     
     // Apresentador libera a próxima pergunta (ou o resultado final)
-    socket.on('nextQuestionRequest', (gameCode) => {
+    // Apresentador reconectou (o socket.id muda a cada reconexão)
+    socket.on('hostRejoin', ({ gameCode, hostKey } = {}) => {
         const game = games[gameCode];
-        if (!game || game.hostId !== socket.id || game.phase !== 'results') { return; }
+        if (!game || game.hostKey !== hostKey) { return; }
+        game.hostId = socket.id;
+        socket.join(gameCode);
+        console.log(`Apresentador reconectado ao jogo ${gameCode}`);
+        if (game.phase === 'results') {
+            const isLastQuestion = game.currentState.questionIndex >= game.quiz.questions.length - 1;
+            socket.emit('waitingForHost', { isLastQuestion });
+        }
+    });
+
+    socket.on('nextQuestionRequest', ({ gameCode, hostKey } = {}) => {
+        const game = games[gameCode];
+        let problem = null;
+        if (!game) problem = 'Jogo não encontrado (o servidor pode ter reiniciado).';
+        else if (game.hostKey !== hostKey) problem = 'Este painel não é o apresentador deste jogo.';
+        else if (game.phase !== 'results') problem = null; // clique duplicado: ignora sem erro
+        if (problem) {
+            console.log(`Próxima pergunta recusada (${gameCode}): ${problem}`);
+            socket.emit('nextQuestionError', problem);
+            return;
+        }
+        if (game.phase !== 'results') { return; }
+        game.hostId = socket.id;
         game.phase = 'transition';
         game.currentState.questionIndex++;
         handleGameRound(gameCode);
