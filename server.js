@@ -10,7 +10,13 @@ const app = express();
 const server = http.createServer(app);
 const io = socketIo(server);
 const PORT = process.env.PORT || 3000;
-const QUESTION_DURATION = 50000;
+const DEFAULT_QUESTION_SECONDS = 50; // usado quando o quiz não tem tempo configurado
+
+// Tempo de cada pergunta (em ms) de acordo com a configuração do quiz
+function getQuestionDuration(quiz) {
+    const seconds = Number(quiz && quiz.timeLimit);
+    return (seconds >= 5 && seconds <= 300 ? seconds : DEFAULT_QUESTION_SECONDS) * 1000;
+}
 const SCOREBOARD_DURATION = 15000;
 
 const dbURI = process.env.DB_URI;
@@ -21,10 +27,12 @@ mongoose.connect(dbURI)
 // --- MODELOS DO BANCO DE DADOS ---
 const quizSchema = new mongoose.Schema({
     title: String,
+    timeLimit: { type: Number, default: DEFAULT_QUESTION_SECONDS }, // segundos por pergunta
     questions: [{
         title: String,
         options: [String],
         correctAnswer: Number,
+        comment: { type: String, default: '' },
         questionType: { type: String, default: 'multiple_choice' }
     }]
 });
@@ -154,6 +162,7 @@ async function showRoundResults(gameCode) {
 
     io.to(gameCode).emit('showResults', {
         correctAnswerIndex: currentQuestion.correctAnswer,
+        comment: currentQuestion.comment || '',
         players: game.players
     });
 
@@ -181,8 +190,10 @@ function handleGameRound(gameCode) {
     const currentQuestion = game.quiz.questions[questionIndex];
     game.answeredPlayers = [];
     game.currentState.startTime = Date.now();
-    io.to(gameCode).emit('nextQuestion', { question: currentQuestion, duration: QUESTION_DURATION });
-    game.roundTimer = setTimeout(() => { showRoundResults(gameCode); }, QUESTION_DURATION);
+    const { title, options, questionType } = currentQuestion;
+    const duration = getQuestionDuration(game.quiz);
+    io.to(gameCode).emit('nextQuestion', { question: { title, options, questionType }, duration });
+    game.roundTimer = setTimeout(() => { showRoundResults(gameCode); }, duration);
 }
 
 io.on('connection', (socket) => {
@@ -293,7 +304,8 @@ io.on('connection', (socket) => {
         const question = game.quiz.questions[game.currentState.questionIndex];
         if (answerIndex === question.correctAnswer) {
             const timeTaken = Date.now() - game.currentState.startTime;
-            const points = Math.round((1 - (timeTaken / QUESTION_DURATION)) * 500) + 500;
+            const duration = getQuestionDuration(game.quiz);
+            const points = Math.max(500, Math.round((1 - (timeTaken / duration)) * 500) + 500);
             player.score += points;
             player.lastScoreIncrease = points;
         }

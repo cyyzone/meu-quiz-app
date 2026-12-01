@@ -118,7 +118,7 @@ socket.on('updateAnswerCount', (count, total) => {
     answerCount.textContent = `Respostas: ${count} / ${total}`;
 });
 
-socket.on('showResults', ({ correctAnswerIndex, players }) => {
+socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
     // 1. Esconde os elementos da pergunta
     questionTitle.style.display = 'none';
     optionsContainer.style.display = 'none';
@@ -128,6 +128,9 @@ socket.on('showResults', ({ correctAnswerIndex, players }) => {
     if (currentQuestionData) {
         const correctAnswerString = currentQuestionData.options[correctAnswerIndex];
         correctAnswerText.textContent = correctAnswerString;
+        const adminComment = document.getElementById('admin-answer-comment');
+        adminComment.textContent = comment || '';
+        adminComment.style.display = comment ? 'block' : 'none';
         answerRevealView.style.display = 'block';
     }
 

@@ -12,6 +12,9 @@
         .answer-option { display: flex; align-items: center; margin-bottom: 0.5rem; }
         .answer-option input[type="text"] { flex-grow: 1; margin: 0 0 0 10px; }
         .answer-option input[type="radio"] { margin: 0; }
+        .quiz-time-label { display: block; margin-top: 0.75rem; font-weight: bold; }
+        #quiz-time { width: 120px; }
+        .question-comment { width: 100%; margin-top: 0.5rem; box-sizing: border-box; font-family: inherit; }
         .question-block {
             border: 1px solid #ddd;
             padding: 1rem;
@@ -25,6 +28,8 @@
         <h1 id="form-title">Crie seu Quiz</h1>
         <form id="create-quiz-form">
             <input type="text" id="quiz-title" placeholder="Título do Quiz" required>
+            <label for="quiz-time" class="quiz-time-label">Tempo para responder cada pergunta (segundos)</label>
+            <input type="number" id="quiz-time" min="5" max="300" step="1" value="50" required>
             <div id="questions-container">
                 </div>
             <button type="button" id="add-question-btn" class="button">Adicionar Pergunta</button>
