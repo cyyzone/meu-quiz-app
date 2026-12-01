@@ -25,6 +25,7 @@ const finalScoreboard = document.getElementById('admin-final-scoreboard');
 const nextQuestionBtn = document.getElementById('next-question-btn');
 
 let currentAdminGameCode = '';
+let currentHostKey = '';
 let currentQuestionData = null;
 
 // --- FLUXO INICIAL E GERENCIAMENTO DE QUIZZES ---
@@ -58,8 +59,9 @@ socket.on('savedQuizzesList', (quizzes) => {
 });
 
 // --- LÓGICA DO LOBBY ---
-socket.on('quizCreated', (gameCode) => {
+socket.on('quizCreated', (gameCode, hostKey) => {
     currentAdminGameCode = gameCode;
+    currentHostKey = hostKey;
     const fullLink = `${window.location.origin}/join.html?code=${gameCode}`;
     gameLinkInput.value = fullLink;
     quizListView.style.display = 'none';
@@ -101,6 +103,7 @@ socket.on('nextQuestion', (data) => {
     resultsView.style.display = 'none';
     answerRevealView.style.display = 'none';
     gameOverView.style.display = 'none';
+    clearTimeout(nextQuestionRetry);
     nextQuestionBtn.style.display = 'none';
     questionTitle.style.display = 'block';
     answerCount.style.display = 'block';
@@ -155,9 +158,26 @@ socket.on('waitingForHost', ({ isLastQuestion }) => {
     nextQuestionBtn.style.display = 'inline-block';
 });
 
+let nextQuestionRetry = null;
 nextQuestionBtn.addEventListener('click', () => {
     nextQuestionBtn.disabled = true;
-    socket.emit('nextQuestionRequest', currentAdminGameCode);
+    socket.emit('nextQuestionRequest', { gameCode: currentAdminGameCode, hostKey: currentHostKey });
+    // Se em 5 segundos a próxima pergunta não chegar, libera o botão para tentar de novo
+    clearTimeout(nextQuestionRetry);
+    nextQuestionRetry = setTimeout(() => { nextQuestionBtn.disabled = false; }, 5000);
+});
+
+socket.on('nextQuestionError', (message) => {
+    clearTimeout(nextQuestionRetry);
+    nextQuestionBtn.disabled = false;
+    alert(message);
+});
+
+// Se a conexão cair e voltar, avisa o servidor que este painel continua sendo o apresentador
+socket.on('connect', () => {
+    if (currentAdminGameCode && currentHostKey) {
+        socket.emit('hostRejoin', { gameCode: currentAdminGameCode, hostKey: currentHostKey });
+    }
 });
 
 socket.on('gameEnd', (players) => {
