@@ -44,7 +44,7 @@ function displayQuestion(question, duration) {
     gameOverView.style.display = 'none';
     questionView.style.display = 'block';
 
-    questionTitle.textContent = question.title;
+    setQuizText(questionTitle, question.title);
     answerComment.style.display = 'none';
     answerComment.textContent = '';
     optionsContainer.innerHTML = '';
@@ -65,7 +65,7 @@ function displayQuestion(question, duration) {
 
     question.options.forEach((option, index) => {
         const button = document.createElement('button');
-        button.textContent = option;
+        setQuizText(button, option);
         button.classList.add('option-btn');
         button.onclick = () => {
             selectedAnswerIndex = index; // Guarda o índice da resposta clicada
@@ -129,7 +129,7 @@ socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
     
     // Mostra o comentário da pergunta (se houver)
     if (comment) {
-        answerComment.textContent = comment;
+        setQuizText(answerComment, comment);
         answerComment.style.display = 'block';
     }
 

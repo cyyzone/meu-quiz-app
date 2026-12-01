@@ -108,12 +108,12 @@ socket.on('nextQuestion', (data) => {
     questionTitle.style.display = 'block';
     answerCount.style.display = 'block';
     optionsContainer.style.display = 'grid';
-    questionTitle.textContent = currentQuestionData.title;
+    setQuizText(questionTitle, currentQuestionData.title);
     answerCount.textContent = `Respostas: 0 / ${playerList.children.length}`;
     optionsContainer.innerHTML = '';
     currentQuestionData.options.forEach(option => {
         const button = document.createElement('button');
-        button.textContent = option;
+        setQuizText(button, option);
         button.classList.add('option-btn');
         button.disabled = true;
         optionsContainer.appendChild(button);
@@ -132,9 +132,9 @@ socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
 
     // 2. Mostra a resposta correta e o comentário
     if (currentQuestionData) {
-        correctAnswerText.textContent = currentQuestionData.options[correctAnswerIndex];
+        setQuizText(correctAnswerText, currentQuestionData.options[correctAnswerIndex]);
         const adminComment = document.getElementById('admin-answer-comment');
-        adminComment.textContent = comment || '';
+        setQuizText(adminComment, comment || '');
         adminComment.style.display = comment ? 'block' : 'none';
         answerRevealView.style.display = 'block';
     }
