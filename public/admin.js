@@ -39,7 +39,7 @@ function addQuestion(data = {}) {
     questionDiv.innerHTML = `
         <hr>
         <h4>Pergunta ${questionCount} <button type="button" class="delete-question-btn">Excluir</button></h4>
-        <input type="text" class="question-title" placeholder="Texto da Pergunta" value="${data.title || ''}" required>
+        <textarea class="question-title" rows="2" placeholder="Texto da Pergunta" required></textarea>
         <select class="question-type-select">
             <option value="multiple_choice" ${questionType === 'multiple_choice' ? 'selected' : ''}>Múltipla Escolha</option>
             <option value="true_false" ${questionType === 'true_false' ? 'selected' : ''}>Verdadeiro / Falso</option>
@@ -47,6 +47,7 @@ function addQuestion(data = {}) {
         <div class="options-wrapper"></div>
         <textarea class="question-comment" rows="3" placeholder="Comentário exibido após a resposta (opcional)"></textarea>
     `;
+    questionDiv.querySelector('.question-title').value = data.title || '';
     questionDiv.querySelector('.question-comment').value = data.comment || '';
     questionsContainer.appendChild(questionDiv);
 
@@ -85,11 +86,13 @@ function renderOptions(wrapper, type, data = {}) {
         const optionHTML = `
             <div class="answer-option">
                 <input type="radio" name="correct_answer_${questionNumber}" value="${i}" ${data.correctAnswer === i ? 'checked' : ''} required>
-                <input type="text" class="option" placeholder="Opção ${i + 1}" value="${answerOptions[i]?.text || ''}" ${type === 'true_false' ? 'readonly' : ''} required>
+                <textarea class="option" rows="2" placeholder="Opção ${i + 1}" ${type === 'true_false' ? 'readonly' : ''} required></textarea>
             </div>
         `;
         wrapper.innerHTML += optionHTML;
     }
+    // Preenche os textos depois (assim aspas e quebras de linha não quebram o HTML)
+    wrapper.querySelectorAll('.option').forEach((field, i) => { field.value = answerOptions[i]?.text || ''; });
 }
 
 addQuestionBtn.addEventListener('click', () => addQuestion());

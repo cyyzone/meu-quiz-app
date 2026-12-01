@@ -238,3 +238,8 @@ li {
     font-style: italic;
     opacity: 0.8;
 }
+
+/* Textos formatados (quebras de linha e negrito) */
+#question-title, #admin-question-title { line-height: 1.35; }
+.option-btn { line-height: 1.4; }
+.option-btn strong, .answer-comment strong { font-weight: 700; }
