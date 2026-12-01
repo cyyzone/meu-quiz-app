@@ -17,7 +17,6 @@ function getQuestionDuration(quiz) {
     const seconds = Number(quiz && quiz.timeLimit);
     return (seconds >= 5 && seconds <= 300 ? seconds : DEFAULT_QUESTION_SECONDS) * 1000;
 }
-const SCOREBOARD_DURATION = 15000;
 
 const dbURI = process.env.DB_URI;
 mongoose.connect(dbURI)
@@ -139,7 +138,8 @@ const games = {};
 
 async function showRoundResults(gameCode) {
     const game = games[gameCode];
-    if (!game) return;
+    if (!game || game.phase !== 'question') return; // evita mostrar o resultado duas vezes
+    game.phase = 'results';
     if (game.roundTimer) { clearTimeout(game.roundTimer); }
 
     const currentQuestion = game.quiz.questions[game.currentState.questionIndex];
@@ -166,10 +166,9 @@ async function showRoundResults(gameCode) {
         players: game.players
     });
 
-    game.nextRoundTimer = setTimeout(() => {
-        game.currentState.questionIndex++;
-        handleGameRound(gameCode);
-    }, SCOREBOARD_DURATION);
+    // O jogo fica pausado aqui até o apresentador clicar em "Próxima pergunta"
+    const isLastQuestion = game.currentState.questionIndex >= game.quiz.questions.length - 1;
+    io.to(game.hostId).emit('waitingForHost', { isLastQuestion });
 }
 
 function handleGameRound(gameCode) {
@@ -189,6 +188,7 @@ function handleGameRound(gameCode) {
     }
     const currentQuestion = game.quiz.questions[questionIndex];
     game.answeredPlayers = [];
+    game.phase = 'question';
     game.currentState.startTime = Date.now();
     const { title, options, questionType } = currentQuestion;
     const duration = getQuestionDuration(game.quiz);
@@ -244,7 +244,7 @@ io.on('connection', (socket) => {
                 games[gameCode] = {
                     quiz: quiz.toObject(), players: [], hostId: socket.id,
                     currentState: { questionIndex: -1 }, 
-                    answeredPlayers: [], roundTimer: null, nextRoundTimer: null
+                    answeredPlayers: [], roundTimer: null, phase: 'lobby'
                 };
                 socket.join(gameCode);
                 socket.emit('quizCreated', gameCode);
@@ -264,6 +264,15 @@ io.on('connection', (socket) => {
         }
     });
     
+    // Apresentador libera a próxima pergunta (ou o resultado final)
+    socket.on('nextQuestionRequest', (gameCode) => {
+        const game = games[gameCode];
+        if (!game || game.hostId !== socket.id || game.phase !== 'results') { return; }
+        game.phase = 'transition';
+        game.currentState.questionIndex++;
+        handleGameRound(gameCode);
+    });
+
     socket.on('joinGame', ({ gameCode, nickname }) => {
         if (games[gameCode]) {
             const game = games[gameCode];
@@ -293,7 +302,7 @@ io.on('connection', (socket) => {
     
     socket.on('submitAnswer', ({ gameCode, answerIndex }) => {
         const game = games[gameCode];
-        if (!game) return;
+        if (!game || game.phase !== 'question') return; // ignora respostas fora do tempo
         const player = game.players.find(p => p.id === socket.id);
         if (!player || game.answeredPlayers.includes(socket.id)) { return; }
         

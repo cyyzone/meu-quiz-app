@@ -22,6 +22,8 @@ const gameOverView = document.getElementById('admin-game-over-view');
 const winnerName = document.getElementById('admin-winner-name');
 const finalScoreboard = document.getElementById('admin-final-scoreboard');
 
+const nextQuestionBtn = document.getElementById('next-question-btn');
+
 let currentAdminGameCode = '';
 let currentQuestionData = null;
 
@@ -99,6 +101,7 @@ socket.on('nextQuestion', (data) => {
     resultsView.style.display = 'none';
     answerRevealView.style.display = 'none';
     gameOverView.style.display = 'none';
+    nextQuestionBtn.style.display = 'none';
     questionTitle.style.display = 'block';
     answerCount.style.display = 'block';
     optionsContainer.style.display = 'grid';
@@ -124,32 +127,37 @@ socket.on('showResults', ({ correctAnswerIndex, comment, players }) => {
     optionsContainer.style.display = 'none';
     answerCount.style.display = 'none';
 
-    // 2. Mostra a tela de "Resposta Correta"
+    // 2. Mostra a resposta correta e o comentário
     if (currentQuestionData) {
-        const correctAnswerString = currentQuestionData.options[correctAnswerIndex];
-        correctAnswerText.textContent = correctAnswerString;
+        correctAnswerText.textContent = currentQuestionData.options[correctAnswerIndex];
         const adminComment = document.getElementById('admin-answer-comment');
         adminComment.textContent = comment || '';
         adminComment.style.display = comment ? 'block' : 'none';
         answerRevealView.style.display = 'block';
     }
 
-    // 3. Aguarda 10 segundos para mostrar o placar
-    setTimeout(() => {
-        // 4. Esconde a resposta correta e mostra o placar
-        answerRevealView.style.display = 'none';
-        resultsView.style.display = 'block';
+    // 3. Mostra o placar logo abaixo
+    scoreboard.innerHTML = '';
+    if (players) {
+        players.sort((a, b) => b.score - a.score).forEach(player => {
+            const li = document.createElement('li');
+            li.textContent = `${player.name}: ${player.score}`;
+            scoreboard.appendChild(li);
+        });
+    }
+    resultsView.style.display = 'block';
+});
 
-        // 5. Monta o placar
-        scoreboard.innerHTML = '';
-        if (players) {
-            players.sort((a, b) => b.score - a.score).forEach(player => {
-                const li = document.createElement('li');
-                li.textContent = `${player.name}: ${player.score}`;
-                scoreboard.appendChild(li);
-            });
-        }
-    }, 10000); // 10 SEGUNDOS para exibir a resposta
+// O jogo fica pausado até o apresentador liberar a próxima pergunta
+socket.on('waitingForHost', ({ isLastQuestion }) => {
+    nextQuestionBtn.textContent = isLastQuestion ? 'Ver resultado final 🏆' : 'Próxima pergunta ▶';
+    nextQuestionBtn.disabled = false;
+    nextQuestionBtn.style.display = 'inline-block';
+});
+
+nextQuestionBtn.addEventListener('click', () => {
+    nextQuestionBtn.disabled = true;
+    socket.emit('nextQuestionRequest', currentAdminGameCode);
 });
 
 socket.on('gameEnd', (players) => {
@@ -157,6 +165,7 @@ socket.on('gameEnd', (players) => {
     optionsContainer.style.display = 'none';
     answerRevealView.style.display = 'none';
     resultsView.style.display = 'none';
+    nextQuestionBtn.style.display = 'none';
     gameOverView.style.display = 'block';
     const sortedPlayers = players.sort((a, b) => b.score - a.score);
     if (sortedPlayers.length > 0) {
