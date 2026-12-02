@@ -114,6 +114,7 @@ function showLobby(players) {
 function renderQuestion(question, answered, total) {
     currentQuestionData = question;
     showView(adminGameView);
+    document.getElementById('end-game-ingame-btn').style.display = 'inline-block';
     resultsView.style.display = 'none';
     answerRevealView.style.display = 'none';
     gameOverView.style.display = 'none';
@@ -165,6 +166,7 @@ function renderResults({ correctAnswerIndex, comment, players, isLastQuestion })
 
 function renderGameOver(players) {
     showView(adminGameView);
+    document.getElementById('end-game-ingame-btn').style.display = 'none';
     questionTitle.style.display = 'none';
     optionsContainer.style.display = 'none';
     answerCount.style.display = 'none';
@@ -272,4 +274,21 @@ socket.on('hostGameNotFound', () => {
     clearHostGame();
     showView(quizListView);
     if (hadGame) alert('O jogo anterior não está mais disponível (ele terminou ou o servidor reiniciou).');
+});
+
+// --- ENCERRAR / CANCELAR O JOGO ---
+// Permite sair do jogo atual a qualquer momento (lobby ou partida em andamento)
+document.querySelectorAll('.end-game-btn').forEach(button => {
+    button.addEventListener('click', () => {
+        const inLobby = gameLobbyView.style.display !== 'none';
+        const message = inLobby
+            ? 'Cancelar este jogo? Os jogadores que entraram serão avisados.'
+            : 'Encerrar este jogo agora? Os jogadores verão o placar final.';
+        if (!confirm(message)) return;
+        socket.emit('endGame', { gameCode: currentAdminGameCode, hostKey: currentHostKey });
+        // Sai do jogo no painel mesmo que o servidor não responda
+        clearHostGame();
+        showView(quizListView);
+        socket.emit('getSavedQuizzes');
+    });
 });

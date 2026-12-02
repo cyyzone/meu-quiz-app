@@ -57,3 +57,9 @@ socket.on('updatePlayerList', (players) => {
 socket.on('nextQuestion', () => {
     window.location.href = 'game.html';
 });
+
+socket.on('gameCancelled', () => {
+    alert('O apresentador cancelou este jogo.');
+    sessionStorage.removeItem('gameCode');
+    window.location.href = '/';
+});

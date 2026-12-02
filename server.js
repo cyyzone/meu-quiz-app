@@ -385,6 +385,22 @@ io.on('connection', (socket) => {
         handleGameRound(gameCode);
     });
 
+    // Apresentador encerra (ou cancela) o jogo a qualquer momento
+    socket.on('endGame', ({ gameCode, hostKey } = {}) => {
+        const game = games[gameCode];
+        if (!game || game.hostKey !== hostKey) { return; }
+        if (game.roundTimer) { clearTimeout(game.roundTimer); }
+        socket.leave(gameCode); // o painel já volta para a lista de quizzes sozinho
+        if (game.phase === 'lobby' || game.phase === 'ended') {
+            io.to(gameCode).emit('gameCancelled');
+        } else {
+            // Partida em andamento: jogadores veem o placar final
+            io.to(gameCode).emit('gameEnd', publicPlayers(game));
+        }
+        console.log(`Jogo ${gameCode} encerrado pelo apresentador`);
+        delete games[gameCode];
+    });
+
     // Entrada pela tela "join" (primeira vez ou voltando depois de fechar a aba)
     socket.on('joinGame', ({ gameCode, nickname } = {}) => {
         const game = games[gameCode];
