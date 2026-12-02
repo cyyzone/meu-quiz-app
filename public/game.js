@@ -204,3 +204,9 @@ socket.on('showResults', (data) => {
 socket.on('gameEnd', (players) => {
     renderGameOver(players, true);
 });
+
+socket.on('gameCancelled', () => {
+    renderWaiting('O apresentador encerrou este jogo.');
+    timerDisplay.innerHTML = '<a href="/" class="button">Voltar ao Início</a>';
+    sessionStorage.removeItem('gameCode');
+});
